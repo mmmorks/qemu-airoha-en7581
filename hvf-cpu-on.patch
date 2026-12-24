@@ -1,0 +1,26 @@
+--- a/target/arm/arm-powerctl.c
++++ b/target/arm/arm-powerctl.c
+@@ -16,6 +16,7 @@
+ #include "qemu/log.h"
+ #include "qemu/main-loop.h"
+ #include "system/tcg.h"
++#include "system/hw_accel.h"
+ #include "target/arm/multiprocessing.h"
+ 
+ #ifndef DEBUG_ARM_POWERCTL
+@@ -64,6 +65,15 @@
+     ARMCPU *target_cpu = ARM_CPU(target_cpu_state);
+     struct CpuOnInfo *info = (struct CpuOnInfo *) data.host_ptr;
+ 
++    /*
++     * Make QEMU's copy of this CPU's state the reference before changing it.
++     * hvf caches the vCPU's registers and pushes QEMU's copy only when it is
++     * marked dirty: a CPU that ran and then called PSCI CPU_OFF was last
++     * flushed there (the SMC's pc advance), so without this the reset and
++     * @entry below never reach it and it resumes after its own CPU_OFF.
++     */
++    cpu_synchronize_state(target_cpu_state);
++
+     /* Initialize the cpu we are turning on */
+     cpu_reset(target_cpu_state);
+     arm_emulate_firmware_reset(target_cpu_state, info->target_el);

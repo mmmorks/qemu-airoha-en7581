@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Build qemu-system-aarch64 with the EN7581 models: fetch QEMU, check its sha256, apply the patches,
+# put the models into hw/net/airoha/, configure and build. A second run compiles only what changed.
+#
+#   build.sh [work directory]     (default ./work; a new or empty directory, or one of an earlier run)
+#
+# The binary is <work directory>/qemu/build/qemu-system-aarch64. WERROR=1 fails the build when a model
+# compiles with a warning. Needs QEMU's own build dependencies:
+# the Dockerfile lists Debian's; on macOS, Homebrew's glib, dtc, libslirp, ninja, pkgconf and python.
+set -euo pipefail
+
+QEMU_VER=10.1.0
+QEMU_SHA=e0517349b50ca73ebec2fa85b06050d5c463ca65c738833bd8fc1f15f180be51
+
+here="$(cd "$(dirname "$0")" && pwd)"
+mkdir -p "${1:-$here/work}"
+work="$(cd "${1:-$here/work}" && pwd)"
+mark="$work/.qemu-airoha-en7581"   # this directory is ours: what follows deletes and remakes trees in it
+if [ -n "$(ls -A "$work")" ] && [ ! -e "$mark" ]; then
+	echo "$work is not empty and not a work directory of build.sh or test/smoke.sh" >&2
+	exit 1
+fi
+: >"$mark"
+src="$work/qemu"
+
+sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+# copy only what changed, so ninja does not rebuild the rest
+put() { cmp -s "$1" "$2" || cp "$1" "$2"; }
+models() {
+	local f
+	mkdir -p "$src/hw/net/airoha"
+	for f in "$here"/*.c "$here/meson.build"; do
+		put "$f" "$src/hw/net/airoha/$(basename "$f")"
+	done
+	for f in "$here"/airoha-*.h; do
+		put "$f" "$src/include/hw/net/$(basename "$f")"
+	done
+}
+
+patches=(virt-airoha-fe.patch)
+conf=(--target-list=aarch64-softmmu --disable-docs --disable-werror)
+if [ "$(uname -s)" = Darwin ]; then
+	# hvf-cpu-on: a vCPU that called PSCI CPU_OFF comes back where CPU_ON says; darwin-clock: the
+	# models' clock and the guest's stay together over a host sleep
+	patches+=(hvf-cpu-on.patch darwin-clock.patch)
+	[ "$(uname -m)" != arm64 ] || conf+=(--enable-hvf)
+	conf+=(--without-default-features --enable-tcg --enable-slirp --enable-fdt=system
+		"--extra-cflags=-I$(brew --prefix)/include" "--extra-ldflags=-L$(brew --prefix)/lib")
+else
+	conf+=(--enable-fdt=system --disable-gtk --disable-sdl --disable-vnc --disable-opengl
+		--disable-spice --disable-curses)
+fi
+# what the source tree was made from: another key makes it afresh
+key="$QEMU_SHA ${conf[*]} $(for p in "${patches[@]}"; do sha256 "$here/$p"; done | tr '\n' ' ')"
+
+if [ "$(cat "$work/qemu.key" 2>/dev/null)" != "$key" ]; then
+	tarball="$work/qemu-$QEMU_VER.tar.xz"
+	if [ ! -f "$tarball" ]; then
+		echo "== fetch QEMU $QEMU_VER"
+		curl -fsSL -o "$tarball.part" "https://download.qemu.org/qemu-$QEMU_VER.tar.xz"
+		[ "$(sha256 "$tarball.part")" = "$QEMU_SHA" ] || { echo "$tarball.part: wrong sha256" >&2; exit 1; }
+		mv "$tarball.part" "$tarball"
+	fi
+	echo "== unpack, patch, configure"
+	rm -rf "$src" "$work/qemu.key"
+	mkdir -p "$src"
+	tar -xJf "$tarball" -C "$src" --strip-components=1
+	for p in "${patches[@]}"; do
+		patch -d "$src" -p1 -F0 -s <"$here/$p"
+	done
+	models
+	(cd "$src" && ./configure "${conf[@]}") >"$work/qemu-configure.log" 2>&1 \
+		|| { tail -30 "$work/qemu-configure.log" >&2; exit 1; }
+	printf '%s\n' "$key" >"$work/qemu.key"
+fi
+models
+echo "== build"
+ninja -C "$src/build" qemu-system-aarch64 >"$work/qemu-build.log" 2>&1 \
+	|| { grep -E -B2 -A8 'error|FAILED' "$work/qemu-build.log" | head -60 >&2; exit 1; }
+if grep -E 'hw/net/airoha[^ :]*\.[ch]:.*warning' "$work/qemu-build.log"; then
+	echo "a model compiles with warnings" >&2
+	if [ -n "${WERROR:-}" ]; then
+		# or the next run finds the objects made and says nothing
+		find "$src/build" -name '*hw_net_airoha*.o' -delete
+		exit 1
+	fi
+fi
+echo "$src/build/qemu-system-aarch64"

@@ -1,0 +1,124 @@
+--- a/hw/arm/virt.c
++++ b/hw/arm/virt.c
+@@ -88,6 +88,9 @@
+ #include "hw/virtio/virtio-md-pci.h"
+ #include "hw/virtio/virtio-iommu.h"
+ #include "hw/char/pl011.h"
++#include "hw/net/airoha-fe.h"
++#include "hw/net/airoha-gpio.h"
++#include "hw/net/airoha-pon.h"
+ #include "hw/cxl/cxl.h"
+ #include "hw/cxl/cxl_host.h"
+ #include "qemu/guest-random.h"
+@@ -2464,6 +2467,36 @@
+
+     create_rtc(vms);
+
++    /*
++     * The EN7581 frame-engine model (its NPU at 0x0f100000, SPIs 208-222,
++     * its switch at 0x0f008000, SPI 223), for the airoha_eth harness, and
++     * the PON PHY and MAC model behind its PON port.
++     */
++    if (vms->airoha_fe) {
++        uint32_t pon_port, gpio;
++
++        pon_port = airoha_fe_create(sysmem, 0x0f000000, vms->gic, 200,
++                                    machine->fdt, vms->gic_phandle,
++                                    vms->airoha_fe,
++                                    vms->memmap[VIRT_MEM].base +
++                                    machine->ram_size);
++        /*
++         * the GPIO controller and chip SCU, pinctrl's (SPI 226), before the
++         * PON model: its optics are on the controller's lines
++         */
++        gpio = airoha_gpio_create(OBJECT(machine), sysmem, 0x0f600000,
++                                  vms->gic, 226, machine->fdt,
++                                  vms->gic_phandle);
++        if (vms->airoha_pon) {
++            airoha_pon_create(sysmem, 0x0f800000, vms->gic, 224, machine->fdt,
++                              vms->gic_phandle, pon_port, gpio,
++                              vms->airoha_pon, vms->memmap[VIRT_MEM].base);
++        }
++    } else if (vms->airoha_pon) {
++        error_report("airoha-pon needs airoha-fe");
++        exit(1);
++    }
++
+     create_pcie(vms);
+     create_cxl_host_reg_region(vms);
+ 
+@@ -2664,6 +2697,36 @@
+     vms->its = value;
+ }
+ 
++static char *virt_get_airoha_fe(Object *obj, Error **errp)
++{
++    VirtMachineState *vms = VIRT_MACHINE(obj);
++
++    return g_strdup(vms->airoha_fe);
++}
++
++static void virt_set_airoha_fe(Object *obj, const char *value, Error **errp)
++{
++    VirtMachineState *vms = VIRT_MACHINE(obj);
++
++    g_free(vms->airoha_fe);
++    vms->airoha_fe = g_strdup(value);
++}
++
++static char *virt_get_airoha_pon(Object *obj, Error **errp)
++{
++    VirtMachineState *vms = VIRT_MACHINE(obj);
++
++    return g_strdup(vms->airoha_pon);
++}
++
++static void virt_set_airoha_pon(Object *obj, const char *value, Error **errp)
++{
++    VirtMachineState *vms = VIRT_MACHINE(obj);
++
++    g_free(vms->airoha_pon);
++    vms->airoha_pon = g_strdup(value);
++}
++
+ static bool virt_get_dtb_randomness(Object *obj, Error **errp)
+ {
+     VirtMachineState *vms = VIRT_MACHINE(obj);
+@@ -3351,6 +3414,17 @@
+                                           "Set on/off to enable/disable "
+                                           "ITS instantiation");
+ 
++    object_class_property_add_str(oc, "airoha-fe", virt_get_airoha_fe,
++                                  virt_set_airoha_fe);
++    object_class_property_set_description(oc, "airoha-fe",
++                                          "Add the EN7581 frame-engine "
++                                          "model on this netdev");
++    object_class_property_add_str(oc, "airoha-pon", virt_get_airoha_pon,
++                                  virt_set_airoha_pon);
++    object_class_property_set_description(oc, "airoha-pon",
++                                          "Add the EN7581 PON PHY and MAC "
++                                          "model on this netdev");
++
+     object_class_property_add_bool(oc, "dtb-randomness",
+                                    virt_get_dtb_randomness,
+                                    virt_set_dtb_randomness);
+--- a/hw/net/meson.build
++++ b/hw/net/meson.build
+@@ -71,4 +71,6 @@
+ ), if_false: files('rocker/qmp-norocker.c'))
+ system_ss.add(files('rocker/rocker-hmp-cmds.c'))
+ 
++subdir('airoha')
++
+ subdir('can')
+--- a/include/hw/arm/virt.h
++++ b/include/hw/arm/virt.h
+@@ -154,6 +154,8 @@
+     bool mte;
+     bool dtb_randomness;
+     bool second_ns_uart_present;
++    char *airoha_fe;
++    char *airoha_pon;
+     OnOffAuto acpi;
+     VirtGICType gic_version;
+     VirtIOMMUType iommu;

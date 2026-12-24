@@ -1,0 +1,105 @@
+/*
+ * GENERATED from a trace of the firmware: do not edit.
+ *
+ * What the real EN7581 NPU firmware (linux-firmware-20260910 en7581_npu_rv32.bin,
+ * sha256 6e7b9cb9769398d5c0a603d758626719,
+ * ee83610e0dd2a5bc0b66258e2ad1057f; build 2.1.1-TLB7.3.283.1456-62) does to the
+ * frame engine's registers on the 6.18 driver's HWNAT_INIT and HWNAT_DEINIT, run under
+ * Unicorn: each register as new = (old & keep) | set, in this order.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+#ifndef AIROHA_NPU_FW_H
+#define AIROHA_NPU_FW_H
+
+enum {
+    AFE_NPU_FW_HWNAT_INIT,
+    AFE_NPU_FW_HWNAT_DEINIT,
+};
+
+/* keep AFE_NPU_FW_COPY: the register takes the value register `set` has by then */
+#define AFE_NPU_FW_COPY 0xffffffffu
+
+typedef struct AfeNpuFwEffect {
+    uint8_t req;
+    uint16_t off;
+    uint32_t keep;
+    uint32_t set;
+} AfeNpuFwEffect;
+
+static const AfeNpuFwEffect afe_npu_fw_effects[] = {
+    { AFE_NPU_FW_HWNAT_INIT, 0x0500, 0xffff0000, 0x00004444 }, /* GDM1.FWD_CFG */
+    { AFE_NPU_FW_HWNAT_INIT, 0x0514, 0x0000ffff, 0x06a40000 }, /* GDM1.LEN_CFG */
+    { AFE_NPU_FW_HWNAT_INIT, 0x0e00, 0xfffc7c80, 0x00038343 }, /* PPE1.GLO_CFG */
+    { AFE_NPU_FW_HWNAT_INIT, 0x0e04, 0x00000000, 0x06b9b300 }, /* PPE1.FLOW_CFG */
+    { AFE_NPU_FW_HWNAT_INIT, 0x0e08, 0x00000000, 0x000f000f }, /* PPE1.IP_PROTO_CHK */
+    { AFE_NPU_FW_HWNAT_INIT, 0x0e0c, 0x00000000, 0x04291106 }, /* PPE1.IP_PROTO0 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x0e10, 0x00000000, 0x00003a01 }, /* PPE1.IP_PROTO1 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x0e14, 0x00000000, 0x00000000 }, /* PPE1.IP_PROTO2 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x0e18, 0x00000000, 0x00000000 }, /* PPE1.IP_PROTO3 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x0e1c, 0xe8ffc040, 0x04003fb4 }, /* PPE1.TB_CFG */
+    { AFE_NPU_FW_HWNAT_INIT, 0x0e28, 0x00000000, 0x001e001e }, /* PPE1.BIND_RATE */
+    { AFE_NPU_FW_HWNAT_INIT, 0x0e2c, 0xc000c000, 0x0fa00fa0 }, /* PPE1.BIND_LIMIT0 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x0e30, 0xff00c000, 0x00011f40 }, /* PPE1.BIND_LIMIT1 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x0e34, 0x00000000, 0x01010001 }, /* PPE1.+0x234 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x0e38, 0x0000ff00, 0x03e80003 }, /* PPE1.UNBIND_AGE */
+    { AFE_NPU_FW_HWNAT_INIT, 0x0e3c, 0x80008000, 0x000f000f }, /* PPE1.BND_AGE0 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x0e40, 0x80008000, 0x0005000f }, /* PPE1.BND_AGE1 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x0e44, 0x00000000, 0x12345678 }, /* PPE1.HASH_SEED */
+    { AFE_NPU_FW_HWNAT_INIT, 0x0e48, 0x00000000, 0x00000500 }, /* PPE1.DFT_CPORT0 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x0e50, 0x0f0e0e0e, 0x30001101 }, /* PPE1.TB_HASH_CFG */
+    { AFE_NPU_FW_HWNAT_INIT, 0x0e88, 0x00000000, 0x001d077f }, /* PPE1.+0x288 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x0e8c, 0xffffffe0, 0x0000001f }, /* PPE1.+0x28c */
+    { AFE_NPU_FW_HWNAT_INIT, 0x0ed0, 0x00000000, 0x88a88100 }, /* PPE1.+0x2d0 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x0ed8, 0xffff0000, 0x000086dd }, /* PPE1.+0x2d8 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x0f04, 0x00000000, 0x07d407d0 }, /* PPE1.MTU0 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x0f08, 0x00000000, 0x07dc07d8 }, /* PPE1.MTU1 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x0f0c, 0x00000000, 0x07e407e0 }, /* PPE1.MTU2 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x0f10, 0x00000000, 0x000007e8 }, /* PPE1.MTU3 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x1e00, 0xfffc7c80, 0x00038343 }, /* PPE2.GLO_CFG */
+    { AFE_NPU_FW_HWNAT_INIT, 0x1e04, 0x00000000, 0x06b9b300 }, /* PPE2.FLOW_CFG */
+    { AFE_NPU_FW_HWNAT_INIT, 0x1e08, 0x00000000, 0x000f000f }, /* PPE2.IP_PROTO_CHK */
+    { AFE_NPU_FW_HWNAT_INIT, 0x1e0c, 0x00000000, 0x04291106 }, /* PPE2.IP_PROTO0 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x1e10, 0x00000000, 0x00003a01 }, /* PPE2.IP_PROTO1 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x1e14, 0x00000000, 0x00000000 }, /* PPE2.IP_PROTO2 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x1e18, 0x00000000, 0x00000000 }, /* PPE2.IP_PROTO3 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x1e1c, 0xe7ffc047, 0x08003fb0 }, /* PPE2.TB_CFG */
+    { AFE_NPU_FW_HWNAT_INIT, 0x1e28, 0x00000000, 0x001e001e }, /* PPE2.BIND_RATE */
+    { AFE_NPU_FW_HWNAT_INIT, 0x1e2c, 0xc000c000, 0x0fa00fa0 }, /* PPE2.BIND_LIMIT0 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x1e30, 0xff00c000, 0x00011f40 }, /* PPE2.BIND_LIMIT1 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x1e34, 0x00000000, 0x01010001 }, /* PPE2.+0x234 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x1e38, 0x0000ff00, 0x03e80003 }, /* PPE2.UNBIND_AGE */
+    { AFE_NPU_FW_HWNAT_INIT, 0x1e3c, 0x80008000, 0x000f000f }, /* PPE2.BND_AGE0 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x1e40, 0x80008000, 0x0005000f }, /* PPE2.BND_AGE1 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x1e44, 0x00000000, 0x12345678 }, /* PPE2.HASH_SEED */
+    { AFE_NPU_FW_HWNAT_INIT, 0x1e48, 0x00000000, 0x00000500 }, /* PPE2.DFT_CPORT0 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x1e50, 0xfffe0e0e, 0x00001101 }, /* PPE2.TB_HASH_CFG */
+    { AFE_NPU_FW_HWNAT_INIT, 0x1e88, 0x00000000, 0x001d077f }, /* PPE2.+0x288 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x1e8c, AFE_NPU_FW_COPY, 0x0e8c }, /* PPE2.+0x28c = PPE1.+0x28c */
+    { AFE_NPU_FW_HWNAT_INIT, 0x1ed0, 0x00000000, 0x88a88100 }, /* PPE2.+0x2d0 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x1ed4, AFE_NPU_FW_COPY, 0x0ed4 }, /* PPE2.+0x2d4 = PPE1.+0x2d4 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x1ed8, AFE_NPU_FW_COPY, 0x0ed8 }, /* PPE2.+0x2d8 = PPE1.+0x2d8 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x1f04, 0x00000000, 0x07d407d0 }, /* PPE2.MTU0 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x1f08, 0x00000000, 0x07dc07d8 }, /* PPE2.MTU1 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x1f0c, 0x00000000, 0x07e407e0 }, /* PPE2.MTU2 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x1f10, 0x00000000, 0x000007e8 }, /* PPE2.MTU3 */
+    { AFE_NPU_FW_HWNAT_INIT, 0x2500, 0xffff0000, 0x00004444 }, /* GDM4.FWD_CFG */
+    { AFE_NPU_FW_HWNAT_DEINIT, 0x0500, 0xffff0000, 0x00000000 }, /* GDM1.FWD_CFG */
+    { AFE_NPU_FW_HWNAT_DEINIT, 0x0e00, 0xfffc7c80, 0x0000000c }, /* PPE1.GLO_CFG */
+    { AFE_NPU_FW_HWNAT_DEINIT, 0x0e04, 0x00010000, 0x00000000 }, /* PPE1.FLOW_CFG */
+    { AFE_NPU_FW_HWNAT_DEINIT, 0x0e1c, 0xfffff07f, 0x00000000 }, /* PPE1.TB_CFG */
+    { AFE_NPU_FW_HWNAT_DEINIT, 0x0e48, 0x00000000, 0x00000500 }, /* PPE1.DFT_CPORT0 */
+    { AFE_NPU_FW_HWNAT_DEINIT, 0x1e00, 0xfffc7c80, 0x0000000c }, /* PPE2.GLO_CFG */
+    { AFE_NPU_FW_HWNAT_DEINIT, 0x1e04, AFE_NPU_FW_COPY, 0x0e04 }, /* PPE2.FLOW_CFG = PPE1.FLOW_CFG */
+    { AFE_NPU_FW_HWNAT_DEINIT, 0x1e48, 0x00000000, 0x00000500 }, /* PPE2.DFT_CPORT0 */
+    { AFE_NPU_FW_HWNAT_DEINIT, 0x2500, 0xffff0000, 0x00000000 }, /* GDM4.FWD_CFG */
+};
+
+/*
+ * Not in the table: what the firmware writes here depends on another register's
+ * value, so no keep/set stands for it (the results from all-zeros, all-ones and the
+ * per-register pattern):
+ *   AFE_NPU_FW_HWNAT_INIT PPE1.+0x2d4: 0x08000000 0x0800ffff 0x08005a5a
+ */
+
+#endif

@@ -1,0 +1,48 @@
+Host QEMU (hvf, macOS): run QEMU_CLOCK_REALTIME and QEMU_CLOCK_VIRTUAL on
+CLOCK_UPTIME_RAW, the hvf guest counter's base, not CLOCK_MONOTONIC.
+
+macOS's CLOCK_MONOTONIC counts system sleep; mach_absolute_time(), which hvf
+hands the guest as its counter, does not. A host sleep of N s moved
+every model clock (REG_FE_FOE_TS, the PPE's aging, the RX meters' refill) N s
+ahead of the guest's in one step: the guest timed a 2.2 s sleep, the PPE
+stamp moved 54 s, and the PPE aged out bound flows.
+
+--- a/include/qemu/timer.h
++++ b/include/qemu/timer.h
+@@ -833,11 +833,24 @@
+ 
+ extern int use_rt_clock;
+ 
++/*
++ * The host clock QEMU_CLOCK_REALTIME and QEMU_CLOCK_VIRTUAL run on. On
++ * macOS CLOCK_MONOTONIC keeps counting while the system sleeps, but an
++ * hvf guest's counter is mach_absolute_time(), which stops: every host
++ * sleep would move the virtual clock ahead of the guest's by its length.
++ * CLOCK_UPTIME_RAW is mach_absolute_time() in nanoseconds.
++ */
++#ifdef __APPLE__
++#define QEMU_HOST_MONOTONIC CLOCK_UPTIME_RAW
++#else
++#define QEMU_HOST_MONOTONIC CLOCK_MONOTONIC
++#endif
++
+ static inline int64_t get_clock(void)
+ {
+     if (use_rt_clock) {
+         struct timespec ts;
+-        clock_gettime(CLOCK_MONOTONIC, &ts);
++        clock_gettime(QEMU_HOST_MONOTONIC, &ts);
+         return ts.tv_sec * 1000000000LL + ts.tv_nsec;
+     } else {
+         /* XXX: using gettimeofday leads to problems if the date
+--- a/util/qemu-timer-common.c
++++ b/util/qemu-timer-common.c
+@@ -55,7 +55,7 @@
+     struct timespec ts;
+ 
+     use_rt_clock = 0;
+-    if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0) {
++    if (clock_gettime(QEMU_HOST_MONOTONIC, &ts) == 0) {
+         use_rt_clock = 1;
+     }
+     clock_start = get_clock();
