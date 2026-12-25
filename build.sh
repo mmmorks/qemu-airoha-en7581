@@ -40,15 +40,15 @@ models() {
 }
 
 patches=(virt-airoha-fe.patch)
-# --disable-download: configure would fetch Python packages for QEMU's own tooling, of whatever version
-# is current; virt-airoha-fe.patch drops them from what it asks for
+# --disable-download: for QEMU's own Python tooling configure would fetch setuptools and wheel, of whatever
+# version is current; virt-airoha-fe.patch drops that tooling from what it asks for
 conf=(--target-list=aarch64-softmmu --disable-docs --disable-werror --disable-download)
 if [ "$(uname -s)" = Darwin ]; then
 	# hvf-cpu-on: a vCPU that called PSCI CPU_OFF comes back where CPU_ON says; darwin-clock: the
 	# models' clock and the guest's stay together over a host sleep
 	patches+=(hvf-cpu-on.patch darwin-clock.patch)
 	[ "$(uname -m)" != arm64 ] || conf+=(--enable-hvf)
-	conf+=(--without-default-features --enable-tcg --enable-slirp --enable-fdt=system
+	conf+=(--without-default-features --enable-tcg --enable-hmp --enable-slirp --enable-fdt=system
 		"--extra-cflags=-I$(brew --prefix)/include" "--extra-ldflags=-L$(brew --prefix)/lib")
 else
 	conf+=(--enable-fdt=system --disable-gtk --disable-sdl --disable-vnc --disable-opengl

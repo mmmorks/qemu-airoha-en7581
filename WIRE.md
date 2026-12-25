@@ -4,8 +4,9 @@ The frame engine's netdev and the PON side's carry Ethernet frames of type `0x88
 their own. All words are little-endian. A test puts a virtio NIC on the same QEMU hub and plays the other
 end; `test/init.c` is a small example. A request is answered with its op number plus `0x80`.
 
-QEMU pads nothing on either wire, so a frame that carries another gives that one's length. A reply, or a
-PLOAM from the model, is at least 64 octets: zeros follow what it holds.
+QEMU pads no frame to these two netdevs or to a virtio NIC, so a frame that carries another gives that one's
+length. It pads those to any other NIC, a switch port's (`airoha-fe.swp<n>`) among them, to 60 octets. A
+reply, or a PLOAM from the model, is at least 64 octets: zeros follow what it holds.
 
 `m0` to `m3` are the header's four message words, `r0` to `r3` those of the reply.
 

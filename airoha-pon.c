@@ -2126,8 +2126,8 @@ static void apn_realize(DeviceState *dev, Error **errp)
     s->nic = qemu_new_nic(&apn_net_info, &s->conf,
                           object_get_typename(OBJECT(dev)), dev->id,
                           &dev->mem_reentrancy_guard, s);
-    /* a wire frame carries another frame after its header (WIRE.md): QEMU's
-     * padding to 60 octets would lengthen that one */
+    /* a short request arrives at the length it was sent with (WIRE.md), not
+     * padded to 60 octets */
     qemu_get_queue(s->nic)->do_not_pad = true;
     qemu_format_nic_info_str(qemu_get_queue(s->nic), s->conf.macaddr.a);
     s->x_gem = g_malloc0(X_PORTS * sizeof(*s->x_gem));
