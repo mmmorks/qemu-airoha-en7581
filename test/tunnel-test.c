@@ -7,6 +7,10 @@
  * that came in goes through the PPE model with the stock flow entry, and what leaves is compared with
  * the frame the CPU sent, field by field. After that it changes every bit of every slot, one at a time,
  * and wants another frame or a refusal, and it tries what must be refused.
+ *
+ * The stock firmware handled the received tunnels that were recorded without the tunnel table. So the
+ * frames, entries and slots of those are built here, from the RFCs and from OUR READING of the layout
+ * (airoha-tunnel.c).
  */
 #include <stdarg.h>
 #include <stdio.h>
@@ -67,13 +71,20 @@ static bool check(bool ok, const char *id, const char *what)
 
 static struct rec *cur;			/* the flow it has */
 static AirohaTunTable *cur_tab;
+static const uint32_t *second;		/* another entry in each bucket, or NULL */
+static int cur_ppe;			/* the PPE the frame goes through */
+static AirohaPpeFwd fwd;		/* what it said of the last frame */
+static uint32_t crsn, hit;
 
 static uint32_t io_reg(void *opaque, uint32_t off)
 {
 	(void)opaque;
-	switch (off) {
+	switch (off - 0x1000 * cur_ppe) {
 	case 0x0e00:	return 1;			/* PPE_GLO_CFG: on */
-	case 0x0e04:	return 1 << 13 | 1 << 10 | 1 << 9;	/* PPE_FLOW_CFG: IPv4 and IPv6 flows, 6RD */
+	/* PPE_FLOW_CFG: IPv4 flows with ports and without, IPv6 ones, 6RD */
+	case 0x0e04:	return 1 << 13 | 1 << 12 | 1 << 10 | 1 << 9;
+	case 0x0e08:	return 1 << 16;			/* the protocols without ports, IPv4: one, */
+	case 0x0e0c:	return 47;			/* GRE */
 	case 0x0e1c:	return 3 << 24;			/* PPE_TB_CFG: 8192 entries */
 	case 0x0e50:	return 1;			/* PPE_TB_HASH_CFG: the first slot */
 	default:	return 0;
@@ -83,9 +94,8 @@ static uint32_t io_reg(void *opaque, uint32_t off)
 static bool io_entry(void *opaque, uint32_t idx, uint32_t *words, bool write)
 {
 	(void)opaque;
-	(void)idx;
 	if (!write)
-		memcpy(words, cur->entry, sizeof(cur->entry));
+		memcpy(words, second && (idx & 1) ? second : cur->entry, sizeof(cur->entry));
 	return true;
 }
 
@@ -102,14 +112,14 @@ static int forward(struct rec *r, AirohaTunTable *tab, const AirohaPpeExt *ext, 
 	AirohaPpeIo io = {
 		.reg = io_reg, .entry = io_entry, .updmem = io_updmem, .tun = tab, .ext = ext,
 	};
-	uint32_t crsn, entry;
-	AirohaPpeFwd fwd = { 0 };
 	int rc;
 
+	memset(&fwd, 0, sizeof(fwd));
+	fwd.chan = fwd.qid = fwd.nbq = 5;	/* as an earlier frame may leave them */
 	cur = r;
 	cur_tab = tab;
 	logged[0] = 0;
-	rc = airoha_ppe_rx(&io, 0, 1, 0, r->in.b, r->in.len, out->b, sizeof(out->b), &crsn, &entry, &fwd);
+	rc = airoha_ppe_rx(&io, cur_ppe, 1, 0, r->in.b, r->in.len, out->b, sizeof(out->b), &crsn, &hit, &fwd);
 	out->len = fwd.len;
 	return rc;
 }
@@ -461,11 +471,11 @@ static void test_refusals(void)
 	check(!airoha_tunnel_entry(&c.tab, c.entry) && strstr(logged, "of this type"), "gre-base",
 	      "an entry without ports is refused");
 
-	/* received tunnels: bit 23 of word 0 */
+	/* bit 23 of word 0, which takes off a 6RD or DS-Lite header */
 	c = *r;
 	c.entry[0] |= 1 << 23;
-	check(forward(&c, &c.tab, NULL, &got) == AIROHA_PPE_UNMODELED && strstr(logged, "taken off"), "gre-base",
-	      "a received tunnel is refused");
+	check(forward(&c, &c.tab, NULL, &got) == AIROHA_PPE_UNMODELED && strstr(logged, "decap bit"), "gre-base",
+	      "the decap bit is refused");
 
 	/* a slot of which a part was never written, or none */
 	for (i = 0; i <= AIROHA_TUN_PARTS; i++) {
@@ -640,17 +650,572 @@ static void test_taken(void)
 	      "slot 3 works as slot 0x20");
 }
 
+/* ---- receiving */
+
+/* the slots, and what goes with each */
+enum { STRIP_VXLAN = 1, STRIP_GRETAP, STRIP_GRE };
+static const char *const strip_name[] = { "", "strip-vxlan", "strip-gretap", "strip-gre" };
+static const uint32_t strip_ctl[] = { 0, 0x80001245, 0x80001260, 0x00002600 };
+#define STRIP		0xe0000000	/* the hop word of a received tunnel */
+#define ACTDP		0x5a
+
+static bool same(const struct frame *a, const struct frame *b)
+{
+	return a->len == b->len && !memcmp(a->b, b->b, a->len);
+}
+
+static void put(struct frame *f, const void *p, size_t n)
+{
+	memcpy(f->b + f->len, p, n);
+	f->len += n;
+}
+
+static void put16(struct frame *f, uint16_t v)
+{
+	stw_be_p(f->b + f->len, v);
+	f->len += 2;
+}
+
+static void put32(struct frame *f, uint32_t v)
+{
+	stl_be_p(f->b + f->len, v);
+	f->len += 4;
+}
+
+static void fix_sum(uint8_t *ip)
+{
+	uint32_t sum = 0;
+	int i;
+
+	stw_be_p(ip + 10, 0);
+	for (i = 0; i < 20; i += 2)
+		sum += lduw_be_p(ip + i);
+	sum = (sum & 0xffff) + (sum >> 16);
+	stw_be_p(ip + 10, ~((sum & 0xffff) + (sum >> 16)));
+}
+
+/* the entry that strips the frame @f, by its outer header at @l3, with slot @kind */
+static void strip_entry(uint32_t *w, const struct frame *f, size_t l3, int kind)
+{
+	const uint8_t *ip = f->b + l3;
+	bool vxlan = kind == STRIP_VXLAN;
+
+	memset(w, 0, ENTRY_WORDS * sizeof(*w));
+	w[0] = 1u << 30 | 2 << 28 | (vxlan ? 0 : 1) << 25;	/* not TCP, bound, its type */
+	w[1] = ldl_be_p(ip + 12);
+	w[2] = ldl_be_p(ip + 16);
+	w[3] = vxlan ? ldl_be_p(ip + 20) : 0xa5a5a500 | 47;
+	w[4] = 4 << 5;						/* to PPE1 */
+	w[8] = STRIP;
+	w[10] = (uint32_t)ACTDP << 24 | 1 << 6 | kind;
+	w[11] = (vxlan ? 0x7298u : 0x7297u) << 16;
+}
+
+static void strip_slots(AirohaTunTable *t)
+{
+	int i;
+
+	for (i = STRIP_VXLAN; i <= STRIP_GRE; i++) {
+		memset(&t->slot[i], 0, sizeof(t->slot[i]));
+		t->slot[i].w[4][3] = strip_ctl[i];
+		t->slot[i].written = 0x1f;
+	}
+}
+
+/*
+ * A received frame with the headers of @kind and @tags outer tags in @r->in, its entry and slot, and in
+ * @r->out what must be left. The inner frame is @in, which has no tag; GRE carries its IP packet.
+ */
+static void strip_flow_of(struct rec *r, int kind, int tags, const struct frame *in)
+{
+	static const uint8_t macs[] = { 2, 0, 0, 0, 0, 0x51, 2, 0, 0, 0, 0, 0x52 };
+	size_t skip = kind == STRIP_GRE ? ETH_HLEN : 0, inner = in->len - skip, l3;
+	int hlen = kind == STRIP_VXLAN ? 16 : 4;
+	struct frame *f = &r->in;
+
+	memset(r, 0, sizeof(*r));
+	strip_slots(&r->tab);
+	put(f, macs, sizeof(macs));
+	if (tags > 1)
+		put32(f, 0x88a80064);
+	if (tags)
+		put32(f, 0x8100600a);
+	put16(f, 0x0800);
+	l3 = f->len;
+	put32(f, 0x45b80000 | (20 + hlen + inner));
+	put32(f, 0x12344000);					/* do not fragment */
+	put32(f, 0x3d000000 | (kind == STRIP_VXLAN ? 17 : 47) << 16);
+	put32(f, 0xc6336401);
+	put32(f, 0xcb007102);
+	fix_sum(f->b + l3);
+	if (kind == STRIP_VXLAN) {
+		put16(f, 50123);
+		put16(f, 4789);
+		put16(f, 16 + inner);
+		put16(f, 0);
+		put32(f, 0x08000000);
+		put32(f, 0x00abcd00);
+	} else {
+		put32(f, kind == STRIP_GRE ? lduw_be_p(in->b + 12) : 0x6558);
+	}
+	put(f, in->b + skip, inner);
+
+	if (kind == STRIP_GRE)
+		put(&r->out, f->b, l3);
+	put(&r->out, in->b + skip, inner);
+	strip_entry(r->entry, f, l3, kind);
+}
+
+/* the same around the IPv4 frame that comes in for the flow "gre-base" */
+static void strip_flow(struct rec *r, int kind, int tags)
+{
+	strip_flow_of(r, kind, tags, &rec("gre-base")->in);
+}
+
+static void test_strip(void)
+{
+	static struct rec c, next;
+	static struct frame got, want;
+	int kind, tags, ppe, i;
+
+	for (kind = STRIP_VXLAN; kind <= STRIP_GRE; kind++) {
+		const char *id = strip_name[kind];
+
+		for (tags = 0; tags <= 2; tags++) {
+			for (ppe = 0; ppe < 2; ppe++) {
+				strip_flow(&c, kind, tags);
+				c.entry[4] = (ppe ? 8 : 4) << 5;
+				check(forward(&c, &c.tab, NULL, &got) == AIROHA_PPE_FORWARD, id, "it is stripped");
+				check(same(&got, &c.out), id, "what is left is the frame that was built");
+				check(fwd.tag == (kind == STRIP_VXLAN ? 0x7298 : 0x7297), id, "its tag");
+				check(fwd.udf == ACTDP, id, "its ACTDP value");
+				check(fwd.pse_port == (ppe ? 8 : 4) && !fwd.npu && !fwd.soe && !fwd.frag, id,
+				      "it goes to a PPE again");
+				check(!fwd.chan && !fwd.qid && !fwd.nbq, id, "with no channel or queue");
+			}
+		}
+
+		/* what else the entry may say has no effect: tags, TTL, NAT, MACs, the tunnel MTU */
+		strip_flow(&c, kind, 1);
+		c.entry[0] |= 1 << 24 | 1 << 20 | 2 << 16;
+		c.entry[5] = c.entry[6] = c.entry[7] = 0x01020304;
+		c.entry[8] |= 0xfffff;
+		c.entry[9] = 0x05060708;
+		c.entry[11] |= 0x123;
+		for (i = 12; i <= 15; i++)
+			c.entry[i] = 0x11121314;
+		c.entry[16] = 100 << 16;
+		check(forward(&c, &c.tab, NULL, &got) == AIROHA_PPE_FORWARD && same(&got, &c.out), id,
+		      "nothing else of the entry is applied");
+
+		/* the second pass, in either PPE: the inner flow's entry sends the frame on */
+		next = *rec("gre-base");
+		next.entry[8] = 0;
+		next.entry[10] &= ~0x7fu;
+		memset(&want, 0, sizeof(want));
+		before_insert(&next.out, &want);
+		for (cur_ppe = 0; cur_ppe < 2; cur_ppe++) {
+			strip_flow(&c, kind, 0);
+			second = next.entry;
+			check(forward(&c, &c.tab, NULL, &got) == AIROHA_PPE_FORWARD && same(&got, &c.out), id,
+			      "the first pass takes the outer flow's entry");
+			c.in = got;
+			check(forward(&c, &c.tab, NULL, &got) == AIROHA_PPE_FORWARD && same(&got, &want) &&
+			      fwd.pse_port != 4 && fwd.pse_port != 8, id, "the second pass sends the inner frame on");
+			second = NULL;
+			check(forward(&c, &c.tab, NULL, &got) == AIROHA_PPE_TO_CPU && crsn == 0x0d &&
+			      hit == AIROHA_PPE_NO_ENTRY && !*logged, id, "without its entry it is the CPU's, un-hit");
+		}
+		cur_ppe = 0;
+
+		/* octets behind the outer packet, as the padding of a short frame: they stay */
+		strip_flow(&c, kind, 0);
+		put32(&c.in, 0xdeadbeef);
+		put32(&c.out, 0xdeadbeef);
+		check(forward(&c, &c.tab, NULL, &got) == AIROHA_PPE_FORWARD && same(&got, &c.out), id,
+		      "octets behind the packet stay");
+
+		/* what is not compared: addresses, ports, the VNI, checksums */
+		strip_flow(&c, kind, 0);
+		memset(c.in.b + ETH_HLEN + 10, 0x77, 10);
+		if (kind == STRIP_VXLAN) {
+			memset(c.in.b + ETH_HLEN + 20, 0x66, 4);
+			memset(c.in.b + ETH_HLEN + 26, 0x55, 2);
+			memset(c.in.b + ETH_HLEN + 32, 0x44, 4);
+		}
+		strip_entry(c.entry, &c.in, ETH_HLEN, kind);
+		check(forward(&c, &c.tab, NULL, &got) == AIROHA_PPE_FORWARD && same(&got, &c.out), id,
+		      "another address, port, VNI or checksum changes nothing");
+	}
+}
+
+/* the strip alone, of the @len octets at @f, each buffer on the heap and no longer than it says, so that
+ * the address sanitizer sees a step past it */
+static int strip(const AirohaTunTable *t, uint32_t slot, const uint8_t *f, size_t len, size_t l3, size_t max,
+		 struct frame *got)
+{
+	uint8_t *in = malloc(len + !len), *out = malloc(max + !max);
+	size_t olen = 12345;
+	int rc;
+
+	memcpy(in, f, len);
+	memset(out, 0xee, max);
+	logged[0] = 0;
+	rc = airoha_tunnel_decap(t, slot, in, len, l3, out, max, &olen);
+	if (!rc) {
+		got->len = olen;
+		memcpy(got->b, out, olen);
+	} else {
+		size_t i;
+
+		for (i = 0; i < max && out[i] == 0xee; i++)
+			;
+		check(i == max && olen == 12345, strip_name[slot & 3], "a refusal writes nothing");
+	}
+	free(in);
+	free(out);
+	return rc;
+}
+
+/* an inner IPv6 packet: in GRE the Ethernet header kept in front of it says IPv4 */
+static void test_strip_inner6(void)
+{
+	const struct rec *six = rec("gretap-inner6");
+	static struct rec c, next;
+	static struct frame got;
+	int kind, tags, i;
+	uint8_t *ip = c.in.b + ETH_HLEN;
+
+	check(lduw_be_p(six->in.b + 12) == 0x86dd, six->id, "an IPv6 frame comes in");
+	for (kind = STRIP_VXLAN; kind <= STRIP_GRE; kind++) {
+		for (tags = 0; tags <= 2; tags++) {
+			strip_flow_of(&c, kind, tags, &six->in);
+			check(forward(&c, &c.tab, NULL, &got) == AIROHA_PPE_FORWARD && same(&got, &c.out) &&
+			      fwd.tag == (kind == STRIP_VXLAN ? 0x7298 : 0x7297) && fwd.udf == ACTDP &&
+			      fwd.pse_port == 4, strip_name[kind], "it is stripped off an IPv6 packet");
+		}
+	}
+
+	/* the second pass: to the CPU, and not by the entry of the inner flow, which is there */
+	next = *six;
+	next.entry[10] &= ~0x7fu;
+	next.entry[15] &= ~STRIP;
+	for (cur_ppe = 0; cur_ppe < 2; cur_ppe++) {
+		strip_flow_of(&c, STRIP_GRE, 0, &six->in);
+		second = next.entry;
+		check(forward(&c, &c.tab, NULL, &got) == AIROHA_PPE_FORWARD && lduw_be_p(got.b + 12) == 0x0800 &&
+		      got.b[ETH_HLEN] >> 4 == 6, "strip-gre", "the kept ethertype says IPv4 before an IPv6 packet");
+		c.in = got;
+		check(forward(&c, &c.tab, NULL, &got) == AIROHA_PPE_TO_CPU && crsn == 0x0d &&
+		      hit == AIROHA_PPE_NO_ENTRY && !*logged, "strip-gre", "the second pass gives it to the CPU");
+		c.in = six->in;
+		check(forward(&c, &c.tab, NULL, &got) == AIROHA_PPE_FORWARD, "strip-gre",
+		      "which would send the packet on behind its own ethertype");
+		second = NULL;
+	}
+	cur_ppe = 0;
+
+	/* the inner header is 40 octets */
+	for (i = 0; i <= 40; i++) {
+		int rc;
+
+		strip_flow_of(&c, STRIP_GRE, 0, &six->in);
+		stw_be_p(ip + 2, 24 + i);
+		rc = strip(&c.tab, STRIP_GRE, c.in.b, ETH_HLEN + 24 + i, ETH_HLEN, MAX_FRAME, &got);
+		check(i < 40 ? rc == -1 && strstr(logged, "cut short") : !rc && got.len == ETH_HLEN + 40, "strip-gre",
+		      "a packet shorter than an IPv6 header is refused");
+	}
+
+	/* gretap's slot does not take it bare */
+	strip_flow_of(&c, STRIP_GRE, 0, &six->in);
+	c.entry[10] ^= STRIP_GRE ^ STRIP_GRETAP;
+	check(forward(&c, &c.tab, NULL, &got) == AIROHA_PPE_UNMODELED && strstr(logged, "around another protocol"),
+	      "strip-gretap", "bare IPv6 is refused");
+}
+
+/* the frame of @kind with the 16 bits at octet @off of its outer IPv4 packet changed by @xor: the strip
+ * alone refuses it, and so does the PPE, or, when @cpu, gives it to the CPU as it does any such frame */
+static void strip_refused(int kind, int off, uint16_t xor, bool cpu, const char *why)
+{
+	static struct rec c;
+	static struct frame got;
+	uint8_t *p;
+	char what[200];
+	int rc;
+
+	strip_flow(&c, kind, 0);
+	p = c.in.b + ETH_HLEN + off;
+	stw_be_p(p, lduw_be_p(p) ^ xor);
+	snprintf(what, sizeof(what), "octet %d ^ 0x%04x refused for \"%s\"", off, xor, why);
+	check(strip(&c.tab, kind, c.in.b, c.in.len, ETH_HLEN, MAX_FRAME, &got) == -1 && strstr(logged, why),
+	      strip_name[kind], what);
+	rc = forward(&c, &c.tab, NULL, &got);
+	check(cpu ? rc == AIROHA_PPE_TO_CPU : rc == AIROHA_PPE_UNMODELED && strstr(logged, why), strip_name[kind],
+	      what);
+}
+
+static void test_strip_refusals(void)
+{
+	const char *options = "or has options", *cut = "cut short";
+	static struct rec c;
+	static struct frame got;
+	int kind, i;
+	size_t n;
+
+	for (kind = STRIP_VXLAN; kind <= STRIP_GRE; kind++) {
+		const char *id = strip_name[kind];
+		int hlen = kind == STRIP_VXLAN ? 16 : 4, min = 20 + hlen + (kind == STRIP_GRE ? 20 : 14);
+
+		strip_refused(kind, 0, 0x0300, true, options);		/* 24 octets of outer header */
+		strip_refused(kind, 0, 0x2000, true, options);		/* version 6 */
+		strip_refused(kind, 6, 0x2000, true, "a fragment");	/* the first */
+		strip_refused(kind, 6, 0x0001, true, "a fragment");	/* the last */
+
+		/* the outer length: one octet more than there is, and too short for an inner header */
+		strip_flow(&c, kind, 0);
+		for (i = 0; i < 2; i++) {
+			uint8_t *ip = c.in.b + ETH_HLEN;
+
+			stw_be_p(ip + 2, i ? min - 1 : (int)c.in.len - ETH_HLEN + 1);
+			if (kind == STRIP_VXLAN)
+				stw_be_p(ip + 24, lduw_be_p(ip + 2) - 20);
+			check(forward(&c, &c.tab, NULL, &got) == AIROHA_PPE_UNMODELED && strstr(logged, cut), id,
+			      i ? "a packet too short for its headers is refused" :
+				  "a packet longer than its frame is refused");
+		}
+
+		/* every length up to the frame's, and an L3 offset that is not one */
+		strip_flow(&c, kind, 0);
+		for (n = 0; n <= c.in.len; n++) {
+			int rc = strip(&c.tab, kind, c.in.b, n, ETH_HLEN, MAX_FRAME, &got);
+
+			check(n < c.in.len ? rc == -1 && strstr(logged, cut) : !rc && same(&got, &c.out), id,
+			      "a frame that ends early is refused");
+		}
+		check(strip(&c.tab, kind, c.in.b, c.in.len, ETH_HLEN - 1, MAX_FRAME, &got) == -1 &&
+		      strstr(logged, cut), id, "an L3 offset below 14 is refused");
+		check(strip(&c.tab, kind, c.in.b, c.in.len, 0, MAX_FRAME, &got) == -1 && strstr(logged, cut), id,
+		      "an L3 offset of 0 is refused");
+
+		/* the shortest packet that has its headers, and one octet less */
+		for (i = 0; i < 2; i++) {
+			uint8_t *ip = c.in.b + ETH_HLEN;
+
+			stw_be_p(ip + 2, min - i);
+			if (kind == STRIP_VXLAN)
+				stw_be_p(ip + 24, min - i - 20);
+			check(strip(&c.tab, kind, c.in.b, ETH_HLEN + min - i, ETH_HLEN, MAX_FRAME, &got) == -i, id,
+			      i ? "one octet less is refused" : "a packet with just its headers is stripped");
+			check(i || got.len == (kind == STRIP_GRE ? ETH_HLEN + 20 : 14), id, "and leaves the inner one");
+		}
+
+		/* the room for it */
+		strip_flow(&c, kind, 0);
+		check(!strip(&c.tab, kind, c.in.b, c.in.len, ETH_HLEN, c.out.len, &got) && same(&got, &c.out), id,
+		      "one that just fits is stripped");
+		check(strip(&c.tab, kind, c.in.b, c.in.len, ETH_HLEN, c.out.len - 1, &got) == -1 &&
+		      strstr(logged, "this long"), id, "one over the limit is refused");
+
+		/* an outer header that the Ethernet header does not call IPv4 */
+		stw_be_p(c.in.b + 12, 0x86dd);
+		check(strip(&c.tab, kind, c.in.b, c.in.len, ETH_HLEN, MAX_FRAME, &got) == -1 && strstr(logged, options),
+		      id, "another outer ethertype is refused");
+
+		/* every other slot of the three, and a slot that sends */
+		for (i = STRIP_VXLAN; i <= STRIP_GRE; i++) {
+			if (i == kind)
+				continue;
+			strip_flow(&c, kind, 0);
+			check(strip(&c.tab, i, c.in.b, c.in.len, ETH_HLEN, MAX_FRAME, &got) == -1 && *logged, id,
+			      "a frame of another tunnel than the slot's is refused");
+			c.entry[10] ^= kind ^ i;
+			check(forward(&c, &c.tab, NULL, &got) == AIROHA_PPE_UNMODELED && *logged, id,
+			      "an entry with another tunnel's slot is refused");
+		}
+		strip_flow(&c, kind, 0);
+		{
+			struct rec *s = rec(kind == STRIP_GRE ? "gre-base" : kind == STRIP_GRETAP ? "gretap-base" :
+					    "vxlan-base");
+			uint32_t slot = s->entry[10] & 0x3f;
+
+			c.tab.slot[kind] = s->tab.slot[slot];
+			check(forward(&c, &c.tab, NULL, &got) == AIROHA_PPE_UNMODELED &&
+			      strstr(logged, "stripping with this header list"), id, "a slot that sends does not strip");
+			check(strip(&c.tab, kind, c.in.b, c.in.len, ETH_HLEN, MAX_FRAME, &got) == -1 &&
+			      strstr(logged, "stripping with this header list"), id, "nor when called for it");
+
+			c = *s;
+			strip_slots(&c.tab);
+			c.tab.slot[slot] = c.tab.slot[kind];
+			check(forward(&c, &c.tab, NULL, &got) == AIROHA_PPE_UNMODELED &&
+			      strstr(logged, "a slot that strips"), id, "a slot that strips does not send");
+			before_insert(&s->out, &got);
+			n = got.len;
+			logged[0] = 0;
+			check(airoha_tunnel_encap(&c.tab, slot, got.b, &n, ETH_HLEN, MAX_FRAME) == -1 && n == got.len &&
+			      strstr(logged, "a slot that strips"), id, "nor when called for it");
+		}
+
+		/* an IPv6 flow's entry */
+		c = *rec("gretap-inner6");
+		strip_slots(&c.tab);
+		c.entry[10] = (c.entry[10] & ~0x3fu) | kind;
+		c.entry[15] |= STRIP;
+		check(forward(&c, &c.tab, NULL, &got) == AIROHA_PPE_UNMODELED && strstr(logged, "of this type that strips"),
+		      id, "an IPv6 entry does not strip");
+	}
+
+	/* what the strip alone sees of the wrong outer protocol: the PPE would not find the entry */
+	for (kind = STRIP_VXLAN; kind <= STRIP_GRE; kind++) {
+		strip_flow(&c, kind, 0);
+		c.in.b[ETH_HLEN + 9] = 6;
+		check(strip(&c.tab, kind, c.in.b, c.in.len, ETH_HLEN, MAX_FRAME, &got) == -1 &&
+		      strstr(logged, "another protocol"), strip_name[kind], "TCP is refused");
+	}
+
+	for (i = 0; i < 16; i++) {
+		strip_refused(STRIP_VXLAN, 24, 1 << i, false, "a UDP length");
+		strip_refused(STRIP_VXLAN, 28, 1 << i, false, "VXLAN with these flags");
+		strip_refused(STRIP_VXLAN, 30, 1 << i, false, "VXLAN with these flags");
+		strip_refused(STRIP_GRETAP, 20, 1 << i, false, "GRE with a flag");
+		strip_refused(STRIP_GRE, 20, 1 << i, false, "GRE with a flag");
+		strip_refused(STRIP_GRETAP, 22, 1 << i, false, "GRE around another protocol");
+		strip_refused(STRIP_GRE, 22, 1 << i, false, "GRE around another protocol");
+		strip_refused(STRIP_GRE, 22, 0x0800 ^ 0x86dd ^ 1 << i, false, "GRE around another protocol");
+	}
+	strip_refused(STRIP_GRE, 22, 0x0800 ^ 0x6558, false, "GRE around another protocol");
+}
+
+/* every bit of a slot that strips, and of the entry's fields that count, one at a time */
+static void test_strip_bits(void)
+{
+	/* the entry's: @lo to @hi of word @w, refused for @why, or passed on when that is NULL */
+	static const struct {
+		int w, lo, hi;
+		const char *why;
+	} f[] = {
+		{ 4, 5, 8, "elsewhere than to a PPE" }, { 8, 20, 28, "a hop beside the strip" }, { 8, 29, 31, "" },
+		{ 8, 0, 19, NULL }, { 10, 0, 5, "" }, { 10, 6, 6, "a hop without the tunnel bit" },
+		{ 11, 16, 31, "a special tag" }, { 11, 0, 15, NULL },
+	};
+	static struct rec c;
+	static struct frame got;
+	char what[200];
+	int kind, part, n, bit, i, rc;
+
+	for (kind = STRIP_VXLAN; kind <= STRIP_GRE; kind++) {
+		const char *id = strip_name[kind];
+
+		for (part = 0; part < AIROHA_TUN_PARTS; part++) {
+			for (n = 0; n < AIROHA_TUN_PART_WORDS; n++) {
+				for (bit = 0; bit < 32; bit++) {
+					bool ctl = part == 4 && n == 3;
+
+					strip_flow(&c, kind, 0);
+					c.tab.slot[kind].w[part][n] ^= 1u << bit;
+					rc = forward(&c, &c.tab, NULL, &got);
+					snprintf(what, sizeof(what), "part %d word %d bit %d changed", part, n, bit);
+					check(ctl ? rc == AIROHA_PPE_UNMODELED && strstr(logged, "this header list") :
+					      rc == AIROHA_PPE_FORWARD && same(&got, &c.out), id, what);
+					rc = strip(&c.tab, kind, c.in.b, c.in.len, ETH_HLEN, MAX_FRAME, &got);
+					check(ctl ? rc == -1 : !rc && same(&got, &c.out), id, what);
+				}
+			}
+			strip_flow(&c, kind, 0);
+			c.tab.slot[kind].written &= ~(1 << part);
+			check(forward(&c, &c.tab, NULL, &got) == AIROHA_PPE_UNMODELED &&
+			      strstr(logged, "not written whole"), id, "a slot not written whole is refused");
+			check(strip(&c.tab, kind, c.in.b, c.in.len, ETH_HLEN, MAX_FRAME, &got) == -1 &&
+			      strstr(logged, "not written whole"), id, "nor when called for it");
+		}
+
+		for (i = 0; i < (int)(sizeof(f) / sizeof(f[0])); i++) {
+			for (n = 0; n < (f[i].w == 4 ? 2 : 1); n++) {
+				for (bit = f[i].lo; bit <= f[i].hi; bit++) {
+					strip_flow(&c, kind, 0);
+					if (n)
+						c.entry[4] = 8 << 5;
+					c.entry[f[i].w] ^= 1u << bit;
+					rc = forward(&c, &c.tab, NULL, &got);
+					snprintf(what, sizeof(what), "entry word %d bit %d changed", f[i].w, bit);
+					check(f[i].why ? rc == AIROHA_PPE_UNMODELED && *logged && strstr(logged, f[i].why) :
+					      rc == AIROHA_PPE_FORWARD && same(&got, &c.out), id, what);
+				}
+			}
+		}
+		/* its type: the PPE would not find the entry */
+		for (bit = 25; bit <= 27; bit++) {
+			strip_flow(&c, kind, 0);
+			logged[0] = 0;
+			check(airoha_tunnel_strip_entry(&c.tab, c.entry), id, "the entry strips");
+			c.entry[0] ^= 1u << bit;
+			check(!airoha_tunnel_strip_entry(&c.tab, c.entry) && strstr(logged, "of this type that strips"),
+			      id, "an entry of another type does not");
+		}
+		strip_flow(&c, kind, 0);
+		c.entry[11] ^= (0x7297 ^ 0x7298) << 16;
+		check(forward(&c, &c.tab, NULL, &got) == AIROHA_PPE_UNMODELED && strstr(logged, "a special tag"), id,
+		      "the special tag of another tunnel is refused");
+		for (bit = 24; bit < 32; bit++) {
+			strip_flow(&c, kind, 0);
+			c.entry[10] ^= 1u << bit;
+			check(forward(&c, &c.tab, NULL, &got) == AIROHA_PPE_FORWARD &&
+			      fwd.udf == (ACTDP ^ 1u << (bit - 24)), id, "every bit of the ACTDP value is handed on");
+		}
+	}
+}
+
+/* what the model sends for each recorded flow, stripped again: what went into the insert */
+static void test_there_and_back(void)
+{
+	static struct rec c;
+	static struct frame got, want;
+	int i, n = 0;
+
+	for (i = 0; i < nrecs; i++) {
+		struct rec *r = recs[i];
+		const uint8_t *ip;
+		int kind;
+
+		if (!r->has_entry || !(r->entry[10] & 0x40) || r->refuse[0])
+			continue;
+		c = *r;
+		if (!check(forward(r, &r->tab, NULL, &c.in) == AIROHA_PPE_FORWARD, r->id, "it is sent"))
+			continue;
+		ip = c.in.b + l3_of(c.in.b);
+		kind = ip[9] == 17 ? STRIP_VXLAN : lduw_be_p(ip + 22) == 0x6558 ? STRIP_GRETAP : STRIP_GRE;
+		before_insert(&c.in, &want);
+		strip_slots(&c.tab);
+		strip_entry(c.entry, &c.in, l3_of(c.in.b), kind);
+		check(forward(&c, &c.tab, NULL, &got) == AIROHA_PPE_FORWARD && same(&got, &want), r->id,
+		      "a strip of the sent frame gives back what went into the tunnel");
+		n++;
+	}
+	printf("NOTE %d sent flows stripped again\n", n);
+	check(n >= 20, "strip", "there are flows to strip again");
+}
+
 /* ---- an extension takes the place of one member at a time */
 
 #define OTHER_HOP	0xa0000000
 
-static int ext_action(uint32_t word, bool v6, bool *frag, bool *insert_first)
+/* a hop word of its own inserts, an IPv4 entry's that inserts for the model strips, and the model knows
+ * the rest */
+static int ext_action(const AirohaTunTable *t, const uint32_t *entry, bool v6, bool *frag, bool *insert_first)
 {
-	(void)v6;
+	uint32_t word = v6 ? entry[15] & ~(0x1fu << 16) : entry[8];
+
 	(void)frag;
 	(void)insert_first;
-	return word == OTHER_HOP ? AIROHA_PPE_TUN_ENCAP : word == INSERT ? AIROHA_PPE_TUN_DECAP :
-	       AIROHA_PPE_TUN_UNMODELED;
+	if (t != cur_tab)
+		return AIROHA_PPE_TUN_UNMODELED;
+	if (word == OTHER_HOP)
+		return AIROHA_PPE_TUN_ENCAP;
+	if (word == INSERT && !v6)
+		return AIROHA_PPE_TUN_DECAP;
+	if (word >> 29 == 7)
+		return airoha_tunnel_strip_entry(t, entry) ? AIROHA_PPE_TUN_DECAP : AIROHA_PPE_TUN_UNMODELED;
+	return airoha_tunnel_entry(t, entry) ? AIROHA_PPE_TUN_ENCAP : AIROHA_PPE_TUN_UNMODELED;
 }
 
 static int ext_encap(AirohaTunTable *t, uint32_t slot, uint8_t *frame, size_t *len, size_t l3, size_t max)
@@ -665,19 +1230,33 @@ static int ext_encap(AirohaTunTable *t, uint32_t slot, uint8_t *frame, size_t *l
 static int ext_decap(const AirohaTunTable *t, uint32_t slot, const uint8_t *f, size_t len, size_t l3,
 		     uint8_t *out, size_t out_max, size_t *olen)
 {
-	(void)f;
-	(void)len;
-	(void)l3;
-	(void)out_max;
+	if (f != cur->in.b || len != cur->in.len || l3 != l3_of(f) || out_max != MAX_FRAME)
+		return -1;
 	out[0] = t->slot[slot].w[1][0] >> 24;
 	*olen = 1;
 	return 0;
 }
 
+static int ext_not_stripped(const AirohaTunTable *t, uint32_t slot, const uint8_t *f, size_t len, size_t l3,
+			    uint8_t *out, size_t out_max, size_t *olen)
+{
+	(void)t;
+	(void)slot;
+	(void)f;
+	(void)len;
+	(void)l3;
+	(void)out;
+	(void)out_max;
+	(void)olen;
+	return AIROHA_PPE_TUN_NOT_STRIPPED;
+}
+
 static void test_extension(void)
 {
+	AirohaPpeExt leave = { .tun_decap = ext_not_stripped };
 	AirohaPpeExt action = { .tun_action = ext_action }, encap = { .tun_encap = ext_encap };
 	AirohaPpeExt decap = { .tun_action = ext_action, .tun_decap = ext_decap };
+	AirohaPpeExt decap_only = { .tun_decap = ext_decap };
 	struct rec c = *rec("gre-base");
 	static struct frame got;
 
@@ -685,13 +1264,37 @@ static void test_extension(void)
 	check(forward(&c, &c.tab, &action, &got) == AIROHA_PPE_FORWARD && !compare(&got, &c.out), "extension",
 	      "its tun_action works with the model's insert");
 	c.entry[8] = INSERT;
-	check(forward(&c, &c.tab, &action, &got) == AIROHA_PPE_UNMODELED && strstr(logged, "taken off"),
-	      "extension", "a decapsulation without tun_decap is refused");
 	check(forward(&c, &c.tab, &encap, &got) == AIROHA_PPE_FORWARD && got.len == c.in.len + 1 &&
 	      got.b[c.in.len] == 78, "extension", "its tun_encap comes first, and reads the model's slots");
 	c.entry[4] = (c.entry[4] & ~(0xfu << 5)) | 4 << 5;	/* to PPE1 */
 	check(forward(&c, &c.tab, &decap, &got) == AIROHA_PPE_FORWARD && got.len == 1 && got.b[0] == 78,
 	      "extension", "its tun_decap reads the model's slots");
+
+	/* a strip: each of the two members alone, and the model's own in the other's place */
+	strip_flow(&c, STRIP_GRE, 0);
+	c.entry[8] = INSERT;		/* which ext_action takes for a strip */
+	check(forward(&c, &c.tab, &action, &got) == AIROHA_PPE_FORWARD && same(&got, &c.out), "extension",
+	      "its tun_action works with the model's strip");
+	strip_flow(&c, STRIP_GRE, 0);
+	check(forward(&c, &c.tab, &action, &got) == AIROHA_PPE_FORWARD && same(&got, &c.out), "extension",
+	      "its tun_action hands an entry that strips to the model");
+	c.entry[11] ^= 1 << 16;
+	check(forward(&c, &c.tab, &action, &got) == AIROHA_PPE_UNMODELED && strstr(logged, "a special tag"),
+	      "extension", "which refuses the one it does not know");
+	c = *rec("gretap-inner6");
+	check(forward(&c, &c.tab, &action, &got) == AIROHA_PPE_FORWARD && !compare(&got, &c.out), "extension",
+	      "its tun_action hands an IPv6 entry that inserts to the model");
+	c.entry[15] ^= INSERT ^ OTHER_HOP;
+	check(forward(&c, &c.tab, &action, &got) == AIROHA_PPE_FORWARD && !compare(&got, &c.out), "extension",
+	      "its tun_action is told of an IPv6 entry");
+	strip_flow(&c, STRIP_GRE, 0);
+	c.tab.slot[STRIP_GRE].w[1][0] = 78u << 24;
+	check(forward(&c, &c.tab, &decap_only, &got) == AIROHA_PPE_FORWARD && got.len == 1 && got.b[0] == 78 &&
+	      fwd.tag == 0x7297, "extension", "its tun_decap works with the model's tun_action");
+	check(forward(&c, &c.tab, &leave, &got) == AIROHA_PPE_TO_CPU && crsn == 0x0e &&
+	      hit != AIROHA_PPE_NO_ENTRY, "extension", "what its tun_decap leaves is the CPU's, as an unbound hit");
+	check(forward(&c, &c.tab, &encap, &got) == AIROHA_PPE_FORWARD && same(&got, &c.out), "extension",
+	      "one without either leaves the strip to the model");
 }
 
 int main(int argc, char **argv)
@@ -711,6 +1314,11 @@ int main(int argc, char **argv)
 	if (rec("gre-base") && rec("gretap-inner6") && rec("vxlan-base") && rec("six4-df")) {
 		test_refusals();
 		test_taken();
+		test_strip();
+		test_strip_inner6();
+		test_strip_refusals();
+		test_strip_bits();
+		test_there_and_back();
 		test_extension();
 	} else {
 		check(false, argv[1], "the flows the other tests start from are there");

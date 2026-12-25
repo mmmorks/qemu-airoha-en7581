@@ -13,17 +13,17 @@
  *  - learn: an UNBIND entry counts its frames per second, and reaches the CPU
  *    as HIT_UNBIND_RATE_REACHED at the bind rate
  *  - forward by a BIND entry: MACs, VLAN tags, NAT, TTL, QoS channel and queue,
- *    the egress port, 6RD and DS-Lite headers, a tunnel slot's headers
- *    (airoha-tunnel.c), or the IPsec engine
+ *    the egress port, 6RD and DS-Lite headers, a tunnel slot's headers put on,
+ *    or taken off for a second pass (airoha-tunnel.c), or the IPsec engine
  *  - timestamps, and aging of the classes PPE_TB_CFG enables
  *
  * Not modelled: the DRAM table, the L2 bridge class, PREBIND, TCP FIN aging,
  * keepalive, PPPoE, WLAN egress, IB2_MULTICAST, and GDM3 and GDM4 as an entry's
  * port. A frame hitting a bound entry that needs something missing is
  * AIROHA_PPE_UNMODELED: refused, not guessed at. So is one that needs IB2_PCP,
- * a tunnel's headers taken off, or a tunnel that airoha-tunnel.c does not know,
- * unless an extension models them (AirohaPpeExt, airoha-ppe.h); those three and
- * PPPoE are logged, with -d unimp.
+ * or a tunnel that airoha-tunnel.c does not know, unless an extension models
+ * them (AirohaPpeExt, airoha-ppe.h). What ppe_left_out() or airoha-tunnel.c
+ * refuses is logged, with -d unimp; the rest is not.
  *
  * Copyright (C) 2026 The qemu-airoha-en7581 authors
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -131,6 +131,9 @@ enum {
  * 0 of 2 alone hands the frame to the SOE */
 #define HOPS4(v)                ((v) >> 20)
 #define HOPS4_SOE_ENCRYPT       (2 << 9)
+/* hop 0 in the top bits of either version's hop word: a tunnel's headers off */
+#define HOP0(v)                 ((v) >> 29)
+#define HOP0_STRIP              7
 /* a 6RD entry sent in the tunnel: its IPv4 shrink table slot in the
  * data word */
 #define SIXRD_SHRINK(v)         ((v) & 0xf)
@@ -496,13 +499,29 @@ int airoha_ppe_tun_encap(const AirohaPpeIo *io, uint32_t slot, uint8_t *frame,
     return airoha_tunnel_encap(io->tun, slot, frame, len, l3, max);
 }
 
+/* Take slot @slot's headers off @f into @out: the extension's way, or the
+ * model's own */
+static int ppe_tun_decap(const AirohaPpeIo *io, uint32_t slot, const uint8_t *f,
+                         size_t len, size_t l3, uint8_t *out, size_t out_max,
+                         size_t *olen)
+{
+    if (io->ext && io->ext->tun_decap) {
+        return io->ext->tun_decap(io->tun, slot, f, len, l3, out, out_max,
+                                  olen);
+    }
+    return airoha_tunnel_decap(io->tun, slot, f, len, l3, out, out_max, olen);
+}
+
 /* What the bound entry @w with the tunnel bit does: an AIROHA_PPE_TUN_ value */
 static int ppe_tun_action(const AirohaPpeIo *io, const uint32_t *w, bool v6,
                           bool *frag, bool *insert_first)
 {
     if (io->ext && io->ext->tun_action) {
-        return io->ext->tun_action(v6 ? w[W6_L2 + 3] : w[W4_HOP], v6, frag,
-                                   insert_first);
+        return io->ext->tun_action(io->tun, w, v6, frag, insert_first);
+    }
+    if (HOP0(v6 ? w[W6_L2 + 3] : w[W4_HOP]) == HOP0_STRIP) {
+        return airoha_tunnel_strip_entry(io->tun, w) ? AIROHA_PPE_TUN_DECAP :
+                                                       AIROHA_PPE_TUN_UNMODELED;
     }
     return airoha_tunnel_entry(io->tun, w) ? AIROHA_PPE_TUN_ENCAP :
                                              AIROHA_PPE_TUN_UNMODELED;
@@ -544,7 +563,8 @@ static int ppe_forward(const AirohaPpeIo *io, int ppe, const uint32_t *w,
         return ppe_left_out(idx, "PPPoE");
     }
     if ((w[0] & IB1_BIND_DECAP) && !sixrd && !dslite) {
-        return ppe_left_out(idx, "a tunnel's headers taken off");
+        return ppe_left_out(idx, "the decap bit of word 0, but for 6RD and "
+                            "DS-Lite");
     }
     if ((ib2 & IB2_MULTICAST) || vlans > 2) {
         return AIROHA_PPE_UNMODELED;
@@ -578,12 +598,12 @@ static int ppe_forward(const AirohaPpeIo *io, int ppe, const uint32_t *w,
                 /* strip, rewrite nothing, and through the PPE again */
                 int rc;
 
-                if (!io->ext->tun_decap) {
-                    return ppe_left_out(idx, "a tunnel's headers taken off");
+                if (pse != PSE_PORT_PPE1 && pse != PSE_PORT_PPE2) {
+                    return ppe_left_out(idx, "a stripped frame sent elsewhere "
+                                        "than to a PPE");
                 }
-                rc = pse != PSE_PORT_PPE1 && pse != PSE_PORT_PPE2 ? -1 :
-                     io->ext->tun_decap(io->tun, DATA_TUN_ID(data), f, len,
-                                        fl->l3, out, out_max, &fwd->len);
+                rc = ppe_tun_decap(io, DATA_TUN_ID(data), f, len, fl->l3, out,
+                                   out_max, &fwd->len);
                 if (rc == AIROHA_PPE_TUN_NOT_STRIPPED) {
                     /* OUR GUESS: as a hit on an entry the PPE cannot use */
                     *crsn = CRSN_HIT_UNBIND;
@@ -604,7 +624,7 @@ static int ppe_forward(const AirohaPpeIo *io, int ppe, const uint32_t *w,
             }
         }
     } else if (!v6 && HOPS4(w[W4_HOP]) >> 9) {
-        return AIROHA_PPE_UNMODELED;
+        return ppe_left_out(idx, "a hop without the tunnel bit");
     }
     if (sixrd) {
         /* a 6in4 frame takes a decap entry, an IPv6 one an encap entry */

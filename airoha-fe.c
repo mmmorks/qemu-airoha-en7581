@@ -3133,6 +3133,9 @@ static int afe_ppe_rx(AirohaFEState *s, int gdm, int q, int ring, uint32_t *msg,
         }
         if (fwd.pse_port == PSE_PORT_PPE1 || fwd.pse_port == PSE_PORT_PPE2) {
             if (pass) {
+                qemu_log_mask(LOG_UNIMP, "airoha-fe: entry %u strips a frame "
+                              "that went through a PPE before: not modelled, "
+                              "the frame is refused\n", fwd.index);
                 rc = AFE_RX_UNMODELED;
                 break;
             }

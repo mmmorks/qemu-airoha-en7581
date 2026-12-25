@@ -36,9 +36,10 @@ lockdep, logs no warning, BUG, oops or panic. It does not use the switch driver.
 `build.sh` also builds on an Apple silicon Mac, with HVF; the smoke test needs Linux.
 
 `test/tunnel-test.sh` replays what the stock firmware wrote for some thirty tunnelled flows
-(`test/tunnel-vectors.txt`), and compares what the models send with what its CPU sent. It runs from any
-directory and needs only bash and a C compiler (`CC`, default `cc`) with its address and undefined
-behaviour sanitizers.
+(`test/tunnel-vectors.txt`), and compares what the models send with what its CPU sent. What they strip is
+compared with frames the test builds itself: the stock firmware handled the received tunnels that were
+recorded without the tunnel table. It runs from any directory and needs only bash and a C compiler (`CC`,
+default `cc`) with its address and undefined behaviour sanitizers.
 
 `test/ifc-test.sh` checks the ingress classifier's rules on their own, with the host's compiler and neither
 QEMU nor a guest.
@@ -72,7 +73,7 @@ test inside the guest plays both ends.
 | `airoha-fe.c` | frame engine, two QDMAs, GDM1/2/4, VIP table, ingress meters, the NPU's mailbox, the IPsec engine's register window |
 | `airoha-ppe.c` | packet processing engine: classify, hash, learn, forward, age, 6rd and DS-Lite |
 | `airoha-ppe-hash.c` | the PPE's flow hash |
-| `airoha-tunnel.c` | the frame engine's tunnel table: sending GRE, gretap and VXLAN over IPv4 |
+| `airoha-tunnel.c` | the frame engine's tunnel table: sending and receiving GRE, gretap and VXLAN over IPv4 |
 | `airoha-ifc.c` | the ingress classifier (IFC): its rules, their counters, and what they do with a frame |
 | `airoha-npu-fw.h` | what the NPU firmware does to the frame engine |
 | `airoha-gsw.c` | the built-in switch, its four GbE PHYs, and the board's RTL8261N |
@@ -106,24 +107,40 @@ its code:
 - Not modelled: WLAN offload, the PPE's DRAM table, most QoS scheduling, checksum offload (but on a
   port with a netdev of its own), segmentation offload, LRO aggregation, and forwarding between two
   switch ports. Throughput and latency mean nothing here.
-- The tunnel table is written from what the stock firmware writes there; what the hardware sends was seen
-  for one untagged GRE flow. A slot with a header list, a tag kind or a stray bit that the stock firmware
-  never wrote is refused. Of a flow entry the model checks the type, the hop word and, for gretap and
-  VXLAN, the kind of the outer tag; it does not look at the tunnel MTU, for one. So a driver with a layout
-  of its own may be right and still fail here, and one that passes may have written something the hardware
-  does not take. THE MODEL'S ASSUMPTIONS: slots below 0x20, and VXLAN ports other than 4789, work as those
-  the stock firmware uses.
-- The outer UDP checksum of a VXLAN frame is always 0 here. What the hardware puts there is not measured
+- Sending through the tunnel table is written from what the stock firmware writes there; what the hardware
+  sends was seen for one untagged GRE flow. A slot with a header list, a tag kind or a stray bit that the
+  stock firmware never wrote is refused. Of a flow entry the model checks the type, the hop word and, for
+  gretap and VXLAN, the kind of the outer tag; it does not look at the tunnel MTU, for one. So a driver with
+  a layout of its own may be right and still fail here, and one that passes may have written something the
+  hardware does not take. THE MODEL'S ASSUMPTIONS: slots below 0x20, and VXLAN ports other than 4789, work
+  as those the stock firmware uses.
+- Receiving through the tunnel table is OUR READING throughout. The values are those of Airoha's own
+  driver for the chip, which the stock firmware contains; it was never seen to strip with them. On the
+  hardware a driver wrote slots 1 to 3 at start and its last command finished; whether the table has these
+  slots is not known, and no entry that strips and no stripped frame was ever seen there. That a driver's
+  received tunnels work here does not show that the hardware takes what it wrote. The slot's control word,
+  and the entry's type, hops, special tag and PSE port must be the ones the model knows. The outer
+  addresses, the ports, the VNI and the checksums are not compared. What the hardware does with outer IPv4
+  options, a fragment, GRE with a key, checksum or sequence number, or a frame that is not what the slot
+  lists is not known: options and fragments go to the CPU, as for any flow, and the rest is refused and
+  logged with `-d unimp`. GRE around IPv6 is taken (THE MODEL'S ASSUMPTION), and what is left of it always
+  goes to the CPU: the Ethernet header in front still says IPv4, so a driver has to look at the packet's
+  IP version. A stripped frame that hits an entry which strips again is refused, and logged too. The PPE
+  learns a flow without ports with bit 30 (UDP) of word 0 set. MEASURED for IPv4 protocol 41 and IPv6 next
+  headers 47 and 58; for GRE over IPv4 it is OUR READING, and what this model does: a GRE entry that
+  leaves the bit clear is never hit, its frames go to the CPU as those of a flow that is not bound, and
+  nothing is logged.
+- The outer UDP checksum of a sent VXLAN frame is always 0 here. What the hardware puts there is not measured
   and may be another value, so do not grade a driver on it.
 - The IFC's rules are read from what the stock firmware writes, and from a few words read on the hardware. A
   frame that a rule may take which uses a field or an action with no known meaning is refused and logged
   with `-d unimp`. The opening comment of `airoha-ifc.c` lists what is left out and what is assumed, such as
   which of two matching rules wins.
-- Left out: what an entry's PCP bit does, receiving through the tunnel table, L2TP, tunnels over PPPoE,
-  the QDMAs' flow counters, the GDMs' drop of long frames, how TX completion interrupts wait for their
-  threshold, and the switch's hardware defaults. Traffic that needs one of the first four is refused, not
-  guessed at, and logged with `-d unimp`. A command of an unknown form to the IFC's or the tunnel table
-  never reads done. `AirohaFeExt` (`airoha-fe.h`) is where a file of your own can add them.
+- Left out: what an entry's PCP bit does, L2TP, tunnels over PPPoE, the QDMAs' flow counters, the GDMs'
+  drop of long frames, how TX completion interrupts wait for their threshold, and the switch's hardware
+  defaults. Traffic that needs one of the first three is refused, not guessed at, and logged with
+  `-d unimp`. A command of an unknown form to the IFC's or the tunnel table never reads done.
+  `AirohaFeExt` (`airoha-fe.h`) is where a file of your own can add them.
 - Some comments mention driver features that are not in mainline. The models were tested with those
   patches; the smoke test here covers only what an unpatched kernel does.
 

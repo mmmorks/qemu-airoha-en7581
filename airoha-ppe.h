@@ -37,24 +37,30 @@ enum {
  * bound entry that needs a NULL member is AIROHA_PPE_UNMODELED.
  *
  * The tunnel slots stay the model's: the members get the table @t and read
- * t->slot[n] (airoha-tunnel.h). A tun_encap can hand the slots it does not know
- * to airoha_tunnel_encap().
+ * t->slot[n] (airoha-tunnel.h). A tun_encap or tun_decap can hand the slots it
+ * does not know to airoha_tunnel_encap() or airoha_tunnel_decap(), and a
+ * tun_action the entries to airoha_tunnel_entry(), which says whether one
+ * inserts, or airoha_tunnel_strip_entry(), whether one strips.
  */
 typedef struct AirohaPpeExt {
     /* the TCI of a tag that an entry with IB2_PCP puts on: @tci is the entry's,
      * @rx that of the frame's own tag at its place */
     uint16_t (*pcp_tci)(uint16_t tci, uint16_t rx);
-    /* what an entry with the tunnel bit does, by the word its hop ids are in
-     * (@v6: an IPv6 entry's); *@frag: it hands a packet over its MTU to the
-     * fragment port, *@insert_first: after the insert, not before it. The
-     * model knows one word, which inserts (airoha_tunnel_entry) */
-    int (*tun_action)(uint32_t word, bool v6, bool *frag, bool *insert_first);
+    /* what the bound entry @entry (its 20 words) with the tunnel bit does. Its
+     * hop ids are in the top bits of word 8, or, when @v6, an IPv6 entry's, of
+     * word 15, which has the source MAC's index in bits 20:16 too. *@frag: it
+     * hands a packet over its MTU to the fragment port, *@insert_first: after
+     * the insert, not before it. The model knows one hop word that inserts and
+     * one hop list that strips */
+    int (*tun_action)(const AirohaTunTable *t, const uint32_t *entry, bool v6,
+                      bool *frag, bool *insert_first);
     /* put slot @slot's outer headers on @frame (@len octets, at most @max, its
      * L3 header at @l3): 0, or -1 when it cannot (airoha_tunnel_encap) */
     int (*tun_encap)(AirohaTunTable *t, uint32_t slot, uint8_t *frame,
                      size_t *len, size_t l3, size_t max);
     /* take them off the frame @f (its L3 header at @l3), into @out: 0, -1 when
-     * it cannot, or AIROHA_PPE_TUN_NOT_STRIPPED. The model has none */
+     * it cannot (airoha_tunnel_decap), or AIROHA_PPE_TUN_NOT_STRIPPED, which
+     * the model's own never returns */
     int (*tun_decap)(const AirohaTunTable *t, uint32_t slot, const uint8_t *f,
                      size_t len, size_t l3, uint8_t *out, size_t out_max,
                      size_t *olen);

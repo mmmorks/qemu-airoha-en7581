@@ -1,6 +1,7 @@
 /*
- * The EN7581 frame engine's table of tunnel headers: 64 slots of outer headers
- * that a bound flow entry puts in front of its frames. See airoha-tunnel.c.
+ * The EN7581 frame engine's table of tunnel headers: 64 slots, each with outer
+ * headers that a bound flow entry puts in front of its frames, or a list of
+ * those that it takes off. See airoha-tunnel.c.
  *
  * Copyright (C) 2026 The qemu-airoha-en7581 authors
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -66,6 +67,21 @@ bool airoha_tunnel_inner_eth(const AirohaTunTable *t, uint32_t slot);
  */
 int airoha_tunnel_encap(AirohaTunTable *t, uint32_t slot, uint8_t *frame,
                         size_t *len, size_t l3, size_t max);
+
+/* Whether the bound entry @entry (its 20 words), which has the tunnel bit and
+ * the strip as its first hop, takes off its slot's headers in a way that is
+ * modelled; logs why not */
+bool airoha_tunnel_strip_entry(const AirohaTunTable *t, const uint32_t *entry);
+
+/*
+ * Take the headers that slot @slot lists off the frame @f of @len octets, its
+ * outer L3 header at @l3, into @out, which holds @out_max and is not @f.
+ * Returns 0 with the new length in *@olen, or -1 with @out and *@olen untouched
+ * when it is not modelled or does not fit (logged).
+ */
+int airoha_tunnel_decap(const AirohaTunTable *t, uint32_t slot,
+                        const uint8_t *f, size_t len, size_t l3, uint8_t *out,
+                        size_t out_max, size_t *olen);
 
 /* The outer TOS and IPv4 flags (3 bits) that the 6RD entry @entry gives a frame
  * sent in the tunnel; false when it is not modelled (logged) */

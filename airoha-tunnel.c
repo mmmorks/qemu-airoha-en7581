@@ -2,24 +2,38 @@
  * The EN7581 frame engine's table of tunnel headers (FE registers 0x207c to
  * 0x208c), and what a sent 6in4 or 6rd flow's entry says of its outer header.
  *
- * Where no label stands, the layout is from what the stock firmware writes,
- * watched in a VM: it shows the driver's side, not what the hardware makes of
- * it. MEASURED is the hardware, seen with one GRE flow only.
+ * Sending: where no label stands, the layout is from what the stock firmware
+ * writes, watched in a VM: it shows the driver's side, not what the hardware
+ * makes of it. MEASURED is the hardware, seen with one GRE flow only.
  *
- * Modelled: sending GRE around IPv4, and gretap and VXLAN around IPv4 or IPv6,
- * all over IPv4, with no outer tag or an 802.1Q or 802.1ad one.
+ * Receiving is OUR READING throughout. The values are those of Airoha's own
+ * driver for the chip, which the stock firmware contains; it was never seen to
+ * strip with them. On the hardware a driver wrote slots 1 to 3 with them at
+ * start and its last command finished (AIROHA_TUN_CMD below); whether the table
+ * has these slots is not known, and no entry that strips and no stripped frame
+ * was ever seen there.
+ *
+ * Modelled: GRE around IPv4, and gretap and VXLAN around IPv4 or IPv6, all
+ * over IPv4: sent, with no outer tag or an 802.1Q or 802.1ad one, and received,
+ * for a second pass through a PPE; received, GRE may be around IPv6 too. What a
+ * received packet must look like stands at airoha_tunnel_decap().
  *
  * Refused, and logged with -d unimp:
- *  - received tunnels, L2TP, and PPPoE under a tunnel
+ *  - L2TP, and PPPoE under a tunnel
  *  - a command of a form the stock firmware never gave
- *  - a slot not written whole, or with a header list or tag kind the stock
- *    firmware never wrote, or a bit set that it always leaves 0, or, for GRE,
- *    MACs or a tag that are not the entry's. Taken, though stock never wrote
- *    them: a GRE slot without the outer MACs and tag, and any VXLAN port
- *  - an entry of another type than IPv4 or IPv6 with ports, with another hop
- *    word than stock's, or, for gretap and VXLAN, with another kind of outer
- *    tag than the slot's; a 6RD entry with bit 23 or 21 of word 15 set. Nothing
- *    else in an entry is checked here: its tunnel MTU, for one, has no effect
+ *  - a slot not written whole
+ *  - a slot to send with that has a header list or tag kind the stock firmware
+ *    never wrote, or a bit set that it always leaves 0, or, for GRE, MACs or a
+ *    tag that are not the entry's. Taken, though stock never wrote them: a GRE
+ *    slot without the outer MACs and tag, and any VXLAN port
+ *  - an entry that sends, of another type than IPv4 or IPv6 with ports, with
+ *    another hop word than stock's, or, for gretap and VXLAN, with another kind
+ *    of outer tag than the slot's; a 6RD entry with bit 23 or 21 of word 15
+ *    set. Nothing else in it is checked here: its tunnel MTU, for one, has no
+ *    effect
+ *  - a slot to receive with that has another control word than the three below
+ *  - an entry that receives, with another hop after the strip, or whose type or
+ *    special tag is not that of the slot's tunnel
  * An extension can add what is refused, but for the commands and the 6RD entry
  * (AirohaPpeExt, airoha-ppe.h).
  *
@@ -60,6 +74,10 @@ enum {
 #define CTL_GRETAP          0x82001260
 #define CTL_VXLAN           0x82101245
 #define CTL_L2TP            0x02102470
+/* the control words of a slot that strips: bits 25 and 20 are 0 */
+#define CTL_STRIP_GRE       0x00002600
+#define CTL_STRIP_GRETAP    0x80001260
+#define CTL_STRIP_VXLAN     0x80001245
 
 #define VXLAN_FLAGS         0x08000000  /* a VNI is there (RFC 7348) */
 
@@ -77,12 +95,21 @@ enum {
 /* OUR READING: mainline has a tunnel number of these six bits. Stock uses slots
  * 0x20 and up only. THE MODEL'S ASSUMPTION: the lower ones are no different */
 #define ENTRY_SLOT(e)       ((e)[10] & 0x3f)
+/* the upper half of the word that has an entry's special tag */
+#define ENTRY_TAG(e)        ((e)[11] >> 16)
+#define TAG_GRE             0x7297      /* gretap too */
+#define TAG_VXLAN           0x7298
 #define TYPE_IPV4_PORTS     0
+#define TYPE_IPV4           1
 #define TYPE_IPV6_PORTS     5
 /* the one hop word stock binds a sent tunnel with. An IPv6 entry's has the
  * index of the source MAC too */
 #define HOP_INSERT          0xc0000000
 #define HOP6_SMAC           (0x1fu << 16)
+/* the four hop ids of an IPv4 entry's hop word when it strips: 7, then none.
+ * The bits below them are not looked at */
+#define HOPS(v)             ((v) >> 20)
+#define HOPS_STRIP          (7 << 9)
 /* a 6RD entry's word 15 */
 #define SIXRD_TOS(v)        ((v) >> 24)
 #define SIXRD_DF            BIT(22)
@@ -120,8 +147,14 @@ bool airoha_tunnel_inner_eth(const AirohaTunTable *t, uint32_t slot)
     return t->slot[slot].w[PART_CTL][3] & CTL_INNER_ETH;
 }
 
-/* What keeps the model from using slot @s, or NULL. *@ctl is its header list
- * with the bits that come with it (CTL_GRE and so on) */
+/* Whether a slot with the control word @w is one to receive with */
+static bool ctl_strips(uint32_t w)
+{
+    return w == CTL_STRIP_GRE || w == CTL_STRIP_GRETAP || w == CTL_STRIP_VXLAN;
+}
+
+/* What keeps the model from sending with slot @s, or NULL. *@ctl is its header
+ * list with the bits that come with it (CTL_GRE and so on) */
 static const char *slot_refused(const AirohaTunSlot *s, uint32_t *ctl)
 {
     const uint32_t *eth = s->w[PART_ETH], *ip = s->w[PART_IP];
@@ -132,6 +165,9 @@ static const char *slot_refused(const AirohaTunSlot *s, uint32_t *ctl)
     *ctl = c[3] & ~(CTL_TAG_MASK | CTL_PPPOE);
     if (s->written != ALL_PARTS) {
         return "a slot not written whole";
+    }
+    if (ctl_strips(c[3])) {
+        return "sending with a slot that strips";
     }
     if (*ctl == CTL_L2TP) {
         return "L2TP";
@@ -192,6 +228,144 @@ bool airoha_tunnel_entry(const AirohaTunTable *t, const uint32_t *entry)
         return refuse(t, slot, "an outer tag that is not the entry's");
     }
     return true;
+}
+
+/* What keeps the model from receiving with slot @s, or NULL. Its other words
+ * are not looked at */
+static const char *strip_refused(const AirohaTunSlot *s)
+{
+    if (s->written != ALL_PARTS) {
+        return "a slot not written whole";
+    }
+    return ctl_strips(s->w[PART_CTL][3]) ? NULL :
+           "stripping with this header list (part 4)";
+}
+
+bool airoha_tunnel_strip_entry(const AirohaTunTable *t, const uint32_t *entry)
+{
+    uint32_t slot = ENTRY_SLOT(entry), type = ENTRY_TYPE(entry);
+    bool vxlan = t->slot[slot].w[PART_CTL][3] == CTL_STRIP_VXLAN;
+    const char *what = strip_refused(&t->slot[slot]);
+
+    if (what) {
+        return refuse(t, slot, what);
+    }
+    if (type != (vxlan ? TYPE_IPV4_PORTS : TYPE_IPV4)) {
+        return refuse(t, slot, "an entry of this type that strips");
+    }
+    if (HOPS(entry[8]) != HOPS_STRIP) {
+        return refuse(t, slot, "a hop beside the strip");
+    }
+    /* the hardware may well not compare the two: THE MODEL'S ASSUMPTION */
+    if (ENTRY_TAG(entry) != (vxlan ? TAG_VXLAN : TAG_GRE)) {
+        return refuse(t, slot, "a special tag of another tunnel");
+    }
+    return true;
+}
+
+/*
+ * The octets from the outer IPv4 header at @ip, @len of them there, to the end
+ * of the last header that the control word @ctl lists; 0, and *@what, when the
+ * packet is not one that the model strips.
+ */
+static size_t strip_len(uint32_t ctl, const uint8_t *ip, size_t len,
+                        const char **what)
+{
+    bool vxlan = ctl == CTL_STRIP_VXLAN;
+    size_t hlen = IP_HLEN + (vxlan ? UDP_HLEN + VXLAN_HLEN : GRE_HLEN);
+    size_t inner = ctl == CTL_STRIP_GRE ? IP_HLEN : ETH_HLEN, ip_len;
+    const uint8_t *h = ip + IP_HLEN;
+    uint16_t proto;
+
+    *what = "stripping a frame that is cut short";
+    if (len < IP_HLEN) {
+        return 0;
+    }
+    if (ip[0] != 0x45) {
+        *what = "stripping an outer header that is not IPv4, or has options";
+        return 0;
+    }
+    if (lduw_be_p(ip + 6) & 0x3fff) {
+        *what = "stripping a fragment";
+        return 0;
+    }
+    if (ip[9] != (vxlan ? 17 : 47)) {
+        *what = "stripping another protocol than the slot's";
+        return 0;
+    }
+    ip_len = lduw_be_p(ip + 2);
+    if (ip_len > len || ip_len < hlen + inner) {
+        return 0;
+    }
+    if (vxlan) {
+        if (lduw_be_p(h + 4) != ip_len - IP_HLEN) {
+            *what = "stripping a UDP length that is not the packet's";
+            return 0;
+        }
+        if (ldl_be_p(h + UDP_HLEN) != VXLAN_FLAGS) {
+            *what = "stripping VXLAN with these flags";
+            return 0;
+        }
+    } else {
+        if (lduw_be_p(h)) {
+            *what = "stripping GRE with a flag or another version";
+            return 0;
+        }
+        proto = lduw_be_p(h + 2);
+        if (ctl == CTL_STRIP_GRE ? proto != 0x0800 && proto != 0x86dd :
+                                   proto != 0x6558) {
+            *what = "stripping GRE around another protocol than the slot's";
+            return 0;
+        }
+        if (proto == 0x86dd && ip_len < hlen + IP6_HLEN) {
+            return 0;       /* cut short */
+        }
+    }
+    return hlen;
+}
+
+/*
+ * gretap and VXLAN: the inner frame is what is left. GRE: the outer Ethernet
+ * header is kept as it is, with the inner packet behind it. So an IPv6 packet
+ * is left with the ethertype of IPv4: the second pass gives it no class, and it
+ * reaches the CPU, where only its IP version says what it is.
+ *
+ * Not compared: the outer addresses, the ports, the VNI, and any checksum.
+ * THE MODEL'S ASSUMPTIONS: the one GRE slot takes IPv4 and IPv6, outer tags go
+ * or stay with the outer Ethernet header, and octets behind the outer packet
+ * stay. What the hardware does with IPv4 options, a fragment, a frame cut
+ * short, a UDP length or VXLAN flags out of the ordinary, GRE with a flag, or a
+ * packet that is not what the slot lists is not known: strip_len() refuses
+ * them.
+ */
+int airoha_tunnel_decap(const AirohaTunTable *t, uint32_t slot,
+                        const uint8_t *f, size_t len, size_t l3, uint8_t *out,
+                        size_t out_max, size_t *olen)
+{
+    uint32_t ctl = t->slot[slot].w[PART_CTL][3];
+    const char *what = strip_refused(&t->slot[slot]);
+    size_t keep = ctl == CTL_STRIP_GRE ? l3 : 0, n;
+
+    if (!what && (l3 < ETH_HLEN || len < l3)) {
+        what = "stripping a frame that is cut short";
+    }
+    if (!what && lduw_be_p(f + l3 - 2) != 0x0800) {
+        what = "stripping an outer header that is not IPv4, or has options";
+    }
+    n = what ? 0 : strip_len(ctl, f + l3, len - l3, &what);
+    if (!n) {
+        refuse(t, slot, what);
+        return -1;
+    }
+    n += l3;            /* the inner frame or packet starts here */
+    if (keep + len - n > out_max) {
+        refuse(t, slot, "a frame this long");
+        return -1;
+    }
+    memcpy(out, f, keep);
+    memcpy(out + keep, f + n, len - n);
+    *olen = keep + len - n;
+    return 0;
 }
 
 /* the outer MACs and tag of @s at @p; returns their length */
