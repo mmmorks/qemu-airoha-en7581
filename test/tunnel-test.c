@@ -694,6 +694,75 @@ static void fix_sum(uint8_t *ip)
 	stw_be_p(ip + 10, ~((sum & 0xffff) + (sum >> 16)));
 }
 
+/* the sum over the UDP packet at @ip, an IPv4 one without options: 0xffff if its checksum is right */
+static uint16_t udp_sum(const uint8_t *ip)
+{
+	size_t i, len = lduw_be_p(ip + 2);
+	uint32_t sum = 17 + len - 20;
+
+	for (i = 12; i < len; i += 2)
+		sum += lduw_be_p(ip + i);
+	sum = (sum & 0xffff) + (sum >> 16);
+	return (sum & 0xffff) + (sum >> 16);
+}
+
+/*
+ * A UDP packet through a bound NAPT entry, whose sum comes to 0 with the tuple it leaves with. That is sent as
+ * 0xffff, as RFC 768 has it: 0 says that there is no checksum. The model says what of this is measured.
+ */
+static void test_udp_sum(void)
+{
+	static const uint32_t tuple[][3] = {
+		{ 0xc0000201, 0xc6336401, 0x9c404b66 },		/* as it came */
+		{ 0xcb007107, 0xc6336401, 0xc3504b66 },		/* another source and port */
+		{ 0xc0000201, 0xc0000209, 0x9c401f90 },		/* another destination and port */
+	};
+	static struct rec c;
+	static struct frame got;
+	uint8_t *ip = c.in.b + ETH_HLEN, *out = got.b + ETH_HLEN;
+	int i, none;
+
+	for (i = 0; i < 3; i++) {
+		for (none = 0; none < 2; none++) {
+			memset(&c, 0, sizeof(c));
+			put32(&c.in, 0x02000000);
+			put32(&c.in, 0x00010200);
+			put32(&c.in, 0x00000002);
+			put16(&c.in, 0x0800);
+			put32(&c.in, 0x45000030);
+			put32(&c.in, 0);
+			put32(&c.in, 0x40110000);
+			put32(&c.in, tuple[i][0]);
+			put32(&c.in, tuple[i][1]);
+			put32(&c.in, tuple[i][2]);
+			put32(&c.in, 28 << 16);
+			c.in.len += 20;
+			stw_be_p(ip + 28, 0xffff - udp_sum(ip));	/* the sum is 0xffff, so its complement 0 */
+			stl_be_p(ip + 12, tuple[0][0]);
+			stl_be_p(ip + 16, tuple[0][1]);
+			stl_be_p(ip + 20, tuple[0][2]);
+			if (!none)
+				stw_be_p(ip + 26, udp_sum(ip) == 0xffff ? 0xffff : 0xffff - udp_sum(ip));
+			fix_sum(ip);
+
+			c.entry[0] = 1u << 30 | 2 << 28 | 1 << 24;	/* UDP, bound, takes one off the TTL */
+			memcpy(&c.entry[1], tuple[0], sizeof(tuple[0]));
+			c.entry[4] = 2 << 5;				/* to GDM2 */
+			memcpy(&c.entry[5], tuple[i], sizeof(tuple[i]));
+			if (!check(forward(&c, &c.tab, NULL, &got) == AIROHA_PPE_FORWARD && got.len == c.in.len &&
+				   out[8] == 63 && ldl_be_p(out + 12) == tuple[i][0] &&
+				   ldl_be_p(out + 16) == tuple[i][1] && ldl_be_p(out + 20) == tuple[i][2],
+				   "udp-sum", "it leaves with the new tuple"))
+				continue;
+			if (none)
+				check(!lduw_be_p(out + 26), "udp-sum", "a packet without a checksum gets none");
+			else
+				check(lduw_be_p(out + 26) == 0xffff && udp_sum(out) == 0xffff, "udp-sum",
+				      "a sum of 0 is sent as 0xffff");
+		}
+	}
+}
+
 /* the entry that strips the frame @f, by its outer header at @l3, with slot @kind */
 static void strip_entry(uint32_t *w, const struct frame *f, size_t l3, int kind)
 {
@@ -1312,6 +1381,7 @@ int main(int argc, char **argv)
 	}
 	printf("NOTE %d of %d flows leave as recorded, or are refused where the vectors say so\n", n, nrecs);
 	if (rec("gre-base") && rec("gretap-inner6") && rec("vxlan-base") && rec("six4-df")) {
+		test_udp_sum();
 		test_refusals();
 		test_taken();
 		test_strip();

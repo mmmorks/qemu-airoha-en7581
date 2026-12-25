@@ -772,6 +772,12 @@ static int ppe_forward(const AirohaPpeIo *io, int ppe, const uint32_t *w,
             stw_be_p(l4, np >> 16);
             stw_be_p(l4 + 2, np & 0xffff);
         }
+        /* a UDP checksum of 0 says that there is none, so send 0xffff: OUR
+         * READING of RFC 768. MEASURED: with a new tuple the same as the old,
+         * and the NPU in the path, a frame left with a right 0xffff */
+        if (cs && fl->l4proto == 17 && !lduw_be_p(cs)) {
+            stw_be_p(cs, 0xffff);
+        }
     }
 
     if (encap6) {
