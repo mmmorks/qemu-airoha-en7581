@@ -13,16 +13,17 @@
  *  - learn: an UNBIND entry counts its frames per second, and reaches the CPU
  *    as HIT_UNBIND_RATE_REACHED at the bind rate
  *  - forward by a BIND entry: MACs, VLAN tags, NAT, TTL, QoS channel and queue,
- *    the egress port, 6RD and DS-Lite headers, or the IPsec engine
+ *    the egress port, 6RD and DS-Lite headers, a tunnel slot's headers
+ *    (airoha-tunnel.c), or the IPsec engine
  *  - timestamps, and aging of the classes PPE_TB_CFG enables
  *
  * Not modelled: the DRAM table, the L2 bridge class, PREBIND, TCP FIN aging,
  * keepalive, PPPoE, WLAN egress, IB2_MULTICAST, and GDM3 and GDM4 as an entry's
  * port. A frame hitting a bound entry that needs something missing is
- * AIROHA_PPE_UNMODELED: refused, not guessed at. So is one that needs the
- * tunnel table, IB2_PCP or a 6RD entry's outer TOS and flags, unless an
- * extension models them (AirohaPpeExt, airoha-ppe.h); those three are logged,
- * with -d unimp.
+ * AIROHA_PPE_UNMODELED: refused, not guessed at. So is one that needs IB2_PCP,
+ * a tunnel's headers taken off, or a tunnel that airoha-tunnel.c does not know,
+ * unless an extension models them (AirohaPpeExt, airoha-ppe.h); those three and
+ * PPPoE are logged, with -d unimp.
  *
  * Copyright (C) 2026 The qemu-airoha-en7581 authors
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -478,12 +479,33 @@ static uint8_t ip_ttl(const uint8_t *ip)
     return (ip[0] >> 4) == 6 ? ip[7] : ip[8];
 }
 
-/* A bound entry that needs @what, which only an extension models */
+/* A bound entry that needs @what, which the model does not have */
 static int ppe_left_out(uint32_t idx, const char *what)
 {
     qemu_log_mask(LOG_UNIMP, "airoha-ppe: entry %u needs %s, which this model "
                   "leaves out: the frame is refused\n", idx, what);
     return AIROHA_PPE_UNMODELED;
+}
+
+int airoha_ppe_tun_encap(const AirohaPpeIo *io, uint32_t slot, uint8_t *frame,
+                         size_t *len, size_t l3, size_t max)
+{
+    if (io->ext && io->ext->tun_encap) {
+        return io->ext->tun_encap(io->tun, slot, frame, len, l3, max);
+    }
+    return airoha_tunnel_encap(io->tun, slot, frame, len, l3, max);
+}
+
+/* What the bound entry @w with the tunnel bit does: an AIROHA_PPE_TUN_ value */
+static int ppe_tun_action(const AirohaPpeIo *io, const uint32_t *w, bool v6,
+                          bool *frag, bool *insert_first)
+{
+    if (io->ext && io->ext->tun_action) {
+        return io->ext->tun_action(v6 ? w[W6_L2 + 3] : w[W4_HOP], v6, frag,
+                                   insert_first);
+    }
+    return airoha_tunnel_entry(io->tun, w) ? AIROHA_PPE_TUN_ENCAP :
+                                             AIROHA_PPE_TUN_UNMODELED;
 }
 
 /*
@@ -511,15 +533,20 @@ static int ppe_forward(const AirohaPpeIo *io, int ppe, const uint32_t *w,
     size_t o, from = fl->l3, l3len;
     int vlans = IB1_BIND_VLANS(w[0]), i, tun = -1;
     bool tagged_out, soe = false, frag_hop = false, insert_first = false;
-    uint8_t *ip;
+    bool inner_eth;
+    uint8_t *ip, tos = 0, flags = 0;
 
     fwd->npu = false;
     fwd->soe = false;
     fwd->frag = false;
     fwd->frag_insert_first = false;
-    if ((w[0] & IB1_BIND_PPPOE) ||
-        ((w[0] & IB1_BIND_DECAP) && !sixrd && !dslite) ||
-        (ib2 & IB2_MULTICAST) || vlans > 2) {
+    if (w[0] & IB1_BIND_PPPOE) {
+        return ppe_left_out(idx, "PPPoE");
+    }
+    if ((w[0] & IB1_BIND_DECAP) && !sixrd && !dslite) {
+        return ppe_left_out(idx, "a tunnel's headers taken off");
+    }
+    if ((ib2 & IB2_MULTICAST) || vlans > 2) {
         return AIROHA_PPE_UNMODELED;
     }
     if (ib2 & IB2_PCP) {
@@ -534,7 +561,7 @@ static int ppe_forward(const AirohaPpeIo *io, int ppe, const uint32_t *w,
     }
     if (data & DATA_TUNNEL) {
         if (sixrd || dslite) {
-            return AIROHA_PPE_UNMODELED;
+            return ppe_left_out(idx, "a tunnel slot under 6RD or DS-Lite");
         }
         if (!v6 && HOPS4(w[W4_HOP]) == HOPS4_SOE_ENCRYPT) {
             /* to the SOE (PSE port 7) through the SA the ACTDP field
@@ -542,20 +569,21 @@ static int ppe_forward(const AirohaPpeIo *io, int ppe, const uint32_t *w,
              * OF IT IS OUR READING, from a public RFC driver: no box has
              * shown it */
             soe = true;
-        } else if (!io->ext || !io->ext->tun_action) {
-            return ppe_left_out(idx, "the tunnel table");
         } else {
-            switch (io->ext->tun_action(v6 ? l2[3] : w[W4_HOP], v6, &frag_hop,
-                                        &insert_first)) {
+            switch (ppe_tun_action(io, w, v6, &frag_hop, &insert_first)) {
             case AIROHA_PPE_TUN_ENCAP:
                 tun = DATA_TUN_ID(data);
                 break;
             case AIROHA_PPE_TUN_DECAP: {
                 /* strip, rewrite nothing, and through the PPE again */
-                int rc = pse != PSE_PORT_PPE1 && pse != PSE_PORT_PPE2 ? -1 :
-                         io->ext->tun_decap(DATA_TUN_ID(data), f, len, fl->l3,
-                                            out, out_max, &fwd->len);
+                int rc;
 
+                if (!io->ext->tun_decap) {
+                    return ppe_left_out(idx, "a tunnel's headers taken off");
+                }
+                rc = pse != PSE_PORT_PPE1 && pse != PSE_PORT_PPE2 ? -1 :
+                     io->ext->tun_decap(io->tun, DATA_TUN_ID(data), f, len,
+                                        fl->l3, out, out_max, &fwd->len);
                 if (rc == AIROHA_PPE_TUN_NOT_STRIPPED) {
                     /* OUR GUESS: as a hit on an entry the PPE cannot use */
                     *crsn = CRSN_HIT_UNBIND;
@@ -585,8 +613,8 @@ static int ppe_forward(const AirohaPpeIo *io, int ppe, const uint32_t *w,
         }
         if (decap6) {
             from = fl->in6;
-        } else if (!io->ext || !io->ext->sixrd_outer) {
-            return ppe_left_out(idx, "a 6RD entry's outer TOS and flags");
+        } else if (!airoha_tunnel_sixrd_outer(w, &tos, &flags)) {
+            return AIROHA_PPE_UNMODELED;
         }
     }
     if (dslite) {
@@ -662,8 +690,13 @@ static int ppe_forward(const AirohaPpeIo *io, int ppe, const uint32_t *w,
         put_mac(out + ETH_ALEN, l2[3], l2[4] >> 16);
     }
     o = 2 * ETH_ALEN;
+    /* ahead of a tunnel with an inner Ethernet header the entry's tags are the
+     * inner ones, but VPM is the outer tag's: nothing says that an inner tag is
+     * 802.1ad. THE MODEL'S ASSUMPTION: it leaves as 802.1Q */
+    inner_eth = tun >= 0 && airoha_tunnel_inner_eth(io->tun, tun);
     for (i = 0; i < vlans; i++) {
-        uint16_t tpid = i ? 0x8100 : IB1_BIND_VPM(w[0]) == 2 ? 0x88a8 : 0x8100;
+        uint16_t tpid = !i && !inner_eth && IB1_BIND_VPM(w[0]) == 2 ? 0x88a8 :
+                                                                      0x8100;
         uint16_t tci = i ? l2[2] & 0xffff : l2[0] & 0xffff;
 
         if (ib2 & IB2_PCP) {
@@ -725,12 +758,10 @@ static int ppe_forward(const AirohaPpeIo *io, int ppe, const uint32_t *w,
         /* sent in a 6rd tunnel: the outer IPv4 header. Its TTL and ID
          * (the inner hop limit as it leaves, and 0) are OUR GUESSES */
         uint32_t shrink = SIXRD_SHRINK(data);
-        uint8_t tos, flags;
 
         memmove(ip + 20, ip, l3len);
         memset(ip, 0, 20);
         ip[0] = 0x45;
-        io->ext->sixrd_outer(w, &tos, &flags);
         ip[1] = tos;
         stw_be_p(ip + 2, 20 + l3len);
         stw_be_p(ip + 6, flags << 13);
@@ -789,7 +820,7 @@ static int ppe_forward(const AirohaPpeIo *io, int ppe, const uint32_t *w,
         fwd->frag_mtu = meter >> 16;
         fwd->frag_l3 = o;
     } else if (tun >= 0 &&
-               io->ext->tun_encap(tun, out, &fwd->len, o, out_max)) {
+               airoha_ppe_tun_encap(io, tun, out, &fwd->len, o, out_max)) {
         return AIROHA_PPE_UNMODELED;
     }
     fwd->index = idx;

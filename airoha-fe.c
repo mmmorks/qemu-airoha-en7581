@@ -14,7 +14,8 @@
  *    GDM4; the frame, byte, and RX broadcast and multicast counters of GDM1 and
  *    GDM2 (GDM4's stay 0)
  *  - the PPEs (airoha-ppe.c), their SRAM flow table, update memory, flow stats
- *    and clock; the VIP table and the CDMs' CPU reason map
+ *    and clock; the tunnel table (airoha-tunnel.c); the IFC (airoha-ifc.c), the
+ *    VIP table and the CDMs' CPU reason map
  *  - the built-in switch (airoha-gsw.c) on GDM1, and GDM4's PCS (airoha-pcs.c)
  *  - the NPU as its mailbox: a table of the real firmware's effect on the FE
  *    (airoha-npu-fw.h) and fixed replies, or, with the npu-live property, the
@@ -25,10 +26,10 @@
  * netdev of its own; npu-live and npu-firmware-name.
  *
  * Not modelled: the PPE's DRAM table, L2 bridge class and own multicast; the
- * IFC's rules, the tunnel table, the QDMAs' flow counters and long-frame drops,
- * unless an extension adds them (airoha-fe.h); the hardware-forwarding queues;
- * checksum offload except on a port's netdev; segmentation offload; LRO
- * aggregation; loopback; the NPU's WLAN offload.
+ * QDMAs' flow counters and long-frame drops, unless an extension adds them
+ * (airoha-fe.h); the hardware-forwarding queues; checksum offload except on a
+ * port's netdev; segmentation offload; LRO aggregation; loopback; the NPU's
+ * WLAN offload.
  *
  * WIRE.md describes the frames and test operations on the netdev. When QEMU
  * shuts down the model reports "airoha-fe: at power-off: dma-faults=<n>" on its
@@ -57,7 +58,9 @@
 #include "hw/arm/fdt.h"
 #include "hw/net/airoha-fe.h"
 #include "hw/net/airoha-gsw.h"
+#include "hw/net/airoha-ifc.h"
 #include "hw/net/airoha-ppe.h"
+#include "hw/net/airoha-tunnel.h"
 #include "hw/net/airoha-npu-fw.h"
 #include "hw/net/airoha-pon.h"
 #include "hw/net/airoha-gpio.h"
@@ -76,6 +79,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(AirohaFEState, AIROHA_FE)
 /* the switch past them, as on the SoC */
 #define AFE_GSW_OFF         0x8000
 #define AFE_RST_OFF         0x10000
+#define AFE_RST_FE          0
 #define AFE_RST_GSW         8
 #define AFE_MMIO_SIZE       0x11000
 /* the switch's interrupt line, after the frame engine's and the NPU's */
@@ -506,7 +510,7 @@ enum {
     /* to the CPU on a ring whose ingress meter (group 0, the ring's number)
      * had too few tokens for it */
     AFE_RX_METER = 14,
-    /* an extension's classifier dropped it (airoha-fe.h) */
+    /* the IFC, or an extension in its place, dropped it (airoha-fe.h) */
     AFE_RX_EXT_DROP = 15,
 };
 /* the header's flags: a GDM2 frame carries its PON framing (airoha-pon.h) */
@@ -542,6 +546,7 @@ struct AirohaFEState {
     NICConf conf;
 
     uint32_t regs[AFE_REGS_SIZE / 4];
+    AirohaIfc ifc;
     uint32_t rst;
     struct {
         uint32_t irq_head;
@@ -566,6 +571,7 @@ struct AirohaFEState {
     uint32_t (*sram)[FOE_ENTRY_WORDS];
     /* each PPE's update memory: per select, line, the words at each offset */
     uint32_t updmem[2][4][UPDMEM_LINES][UPDMEM_WORDS];
+    AirohaTunTable tun;         /* the tunnel slots */
     /* what the PPE model reads and writes of this (afe_ppe_io) */
     AirohaPpeIo ppe_io;
 
@@ -939,6 +945,11 @@ static void afe_count_rx_mib(AirohaFEState *s, int gdm, const uint8_t *frame,
 void airoha_fe_set_ext(const AirohaFeExt *ext)
 {
     afe_ext = ext;
+}
+
+AirohaIfc *airoha_fe_ifc(const uint32_t *fe)
+{
+    return &container_of(fe, AirohaFEState, regs[0])->ifc;
 }
 
 /* Whether GDM @gdm drops a frame of @len octets arriving on it as too long:
@@ -2547,6 +2558,7 @@ static const AirohaPpeIo *afe_ppe_io(AirohaFEState *s)
         .entry = afe_ppe_entry,
         .updmem = afe_ppe_updmem,
         .count = afe_ppe_count,
+        .tun = &s->tun,
         .ext = afe_ext ? afe_ext->ppe : NULL,
     };
     return &s->ppe_io;
@@ -2697,26 +2709,28 @@ static bool afe_npu_live_bridge(AirohaFEState *s, AirohaPpeFwd *fwd)
 
 /*
  * The IFC on a frame from source port @sport to QDMA @q, while it is on and
- * IFC_PORT_EN has the port on. This file knows only its two enables: without
- * an extension, a frame it would look at is refused.
+ * IFC_PORT_EN has the port on: an extension's classifier first, then the
+ * rules (airoha-ifc.c).
  */
 static int afe_classify(AirohaFEState *s, int sport, int q,
                         const uint8_t *frame, size_t len,
                         const AirohaFeParsed *p, int *rq, int *ring)
 {
+    int rc = AIROHA_FE_EXT_MODEL;
+
     if (!(s->regs[FE_IFC_CFG / 4] & IFC_CFG_EN) ||
         !(s->regs[FE_IFC_PORT_EN / 4] & BIT(sport))) {
         return AIROHA_FE_EXT_NONE;
     }
-    if (!afe_ext || !afe_ext->classify) {
-        qemu_log_mask(LOG_UNIMP, "airoha-fe: the IFC is on, and not modelled\n");
-        return AIROHA_FE_EXT_UNMODELED;
+    if (afe_ext && afe_ext->classify) {
+        rc = afe_ext->classify(s->regs, sport, q, frame, len, p, rq, ring);
     }
-    return afe_ext->classify(s->regs, sport, q, frame, len, p, rq, ring);
+    return rc != AIROHA_FE_EXT_MODEL ? rc :
+           airoha_ifc_classify(&s->ifc, s->regs, q, frame, len, p, rq, ring);
 }
 
 /*
- * Parse @frame for the VIP table and an extension's classifier. OUR READING
+ * Parse @frame for the IFC and the VIP table. OUR READING
  * where the box cannot show it: the ethertype is the one past the VLAN tags; a
  * PPPoE session frame's PPP payload is not parsed further; IPv6's L4 protocol
  * is found past its hop-by-hop, routing, fragment and destination options
@@ -2790,6 +2804,7 @@ static void afe_parse(const uint8_t *f, size_t len, AirohaFeParsed *p)
     }
     if (p->l4_ok && (p->l4_proto == 6 || p->l4_proto == 17) && o + 4 <= len) {
         p->ports = true;
+        p->l4 = o;
         p->sport = lduw_be_p(f + o);
         p->dport = lduw_be_p(f + o + 2);
         if (p->l4_proto == 6 && o + 14 <= len) {
@@ -3037,8 +3052,8 @@ static int afe_frag(AirohaFEState *s, int q, int ring, bool hw,
         }
         piece = *fwd;
         piece.len = len;
-        if (afe_ext->ppe->tun_encap(fwd->frag_slot, frame, &piece.len,
-                                    fwd->frag_l3, AFE_MAX_FRAME)) {
+        if (airoha_ppe_tun_encap(&s->ppe_io, fwd->frag_slot, frame, &piece.len,
+                                 fwd->frag_l3, AFE_MAX_FRAME)) {
             rc = AFE_RX_UNMODELED;
             continue;
         }
@@ -3397,13 +3412,15 @@ static ssize_t afe_receive(NetClientState *nc, const uint8_t *buf, size_t size)
         afe_reply(s, op | AFE_OP_REPLY, q, 0, 0, msg);
         break;
     case AFE_OP_TUN_READ: {
-        const AirohaPpeExt *ext = afe_ext ? afe_ext->ppe : NULL;
-        uint32_t w[AIROHA_PPE_TUN_WORDS] = { 0 };
+        uint32_t w[AIROHA_TUN_WORDS] = { 0 };
         uint8_t b[sizeof(w)];
-        bool ok = ext && ext->tun_read && ext->tun_read(msg[0], w);
+        bool ok = airoha_tunnel_read(&s->tun, msg[0], w);
 
-        for (i = 0; i < AIROHA_PPE_TUN_WORDS; i++) {
+        for (i = 0; i < AIROHA_TUN_WORDS; i++) {
             stl_le_p(b + 4 * i, w[i]);
+        }
+        if (msg[0] < AIROHA_TUN_SLOTS) {
+            msg[1] = s->tun.slot[msg[0]].written;
         }
         afe_reply_data(s, op | AFE_OP_REPLY, !ok, msg, b, sizeof(b));
         break;
@@ -3633,8 +3650,16 @@ static uint64_t afe_read(void *opaque, hwaddr off, unsigned size)
 
 static void afe_write_fe(AirohaFEState *s, hwaddr off, uint32_t val)
 {
+    if (off == AIROHA_IFC_CMD) {
+        /* the hardware's to set, and an extension's (airoha-fe.h) */
+        val &= ~AIROHA_IFC_CMD_DONE;
+    }
     if (afe_ext && afe_ext->fe_write) {
         val = afe_ext->fe_write(s->regs, off, val);
+    }
+    if (off >= AIROHA_IFC_CMD && off < AIROHA_IFC_END &&
+        !(off == AIROHA_IFC_CMD && (val & AIROHA_IFC_CMD_DONE))) {
+        val = airoha_ifc_write(&s->ifc, s->regs, off, val);
     }
     switch (off) {
     case FE_MC_VLAN_CFG:
@@ -3646,6 +3671,9 @@ static void afe_write_fe(AirohaFEState *s, hwaddr off, uint32_t val)
             afe_updmem_req(s, off == FE_PPE_UPDMEM_CTRL(1), val);
         }
         val |= UPDMEM_ACK;
+        break;
+    case AIROHA_TUN_CMD:
+        val = airoha_tunnel_cmd(&s->tun, s->regs, val);
         break;
     case FE_PPE_RAM_CTRL(0):
     case FE_PPE_RAM_CTRL(1):
@@ -3796,6 +3824,11 @@ static void afe_write_word(AirohaFEState *s, hwaddr off, uint32_t val)
     int q;
 
     if (off == AFE_RST_OFF) {
+        if (val & ~s->rst & BIT(AFE_RST_FE)) {
+            /* of the frame engine only the IFC's tables: the driver sets up
+             * the rest again */
+            airoha_ifc_reset(&s->ifc, s->regs);
+        }
         if (val & ~s->rst & BIT(AFE_RST_GSW)) {
             airoha_gsw_reset(s->gsw);
         }
@@ -3997,6 +4030,7 @@ static void afe_realize(DeviceState *dev, Error **errp)
     s->npu = g_malloc0(AFE_NPU_SIZE);
     s->regs[FE_VIP_PORT_EN / 4] = VIP_PORT_EN_RESET;
     s->regs[FE_IFC_PORT_EN / 4] = IFC_PORT_EN_RESET;
+    s->regs[AIROHA_TUN_CMD / 4] = AIROHA_TUN_CMD_DONE;
     s->gsw = airoha_gsw_new(&s->irq[AFE_GSW_IRQ]);
     if (s->gsw_hw_defaults) {
         if (!afe_ext || !afe_ext->gsw) {

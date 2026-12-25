@@ -12,6 +12,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "hw/net/airoha-tunnel.h"
 
 /* the flow table entries of PPE n's SRAM start at n * this index */
 #define AIROHA_PPE_SRAM_PER_PPE 8192
@@ -30,33 +31,34 @@ enum {
 #define AIROHA_PPE_TUN_NOT_STRIPPED -2
 
 /*
- * What airoha-ppe.c leaves out, for a file of its own to model (airoha-fe.h
- * AirohaFeExt). A bound entry that needs a member which is NULL is
- * AIROHA_PPE_UNMODELED. The tunnel members come together or not at all.
+ * What airoha-ppe.c and airoha-tunnel.c leave out, for a file of its own to
+ * model (airoha-fe.h AirohaFeExt). A member that is set takes the place of what
+ * the model does itself, each one on its own; where the model has nothing, a
+ * bound entry that needs a NULL member is AIROHA_PPE_UNMODELED.
+ *
+ * The tunnel slots stay the model's: the members get the table @t and read
+ * t->slot[n] (airoha-tunnel.h). A tun_encap can hand the slots it does not know
+ * to airoha_tunnel_encap().
  */
 typedef struct AirohaPpeExt {
     /* the TCI of a tag that an entry with IB2_PCP puts on: @tci is the entry's,
      * @rx that of the frame's own tag at its place */
     uint16_t (*pcp_tci)(uint16_t tci, uint16_t rx);
-    /* the outer TOS and IPv4 flags (3 bits) of the 6RD entry @entry */
-    void (*sixrd_outer)(const uint32_t *entry, uint8_t *tos, uint8_t *flags);
     /* what an entry with the tunnel bit does, by the word its hop ids are in
      * (@v6: an IPv6 entry's); *@frag: it hands a packet over its MTU to the
-     * fragment port, *@insert_first: after the insert, not before it */
+     * fragment port, *@insert_first: after the insert, not before it. The
+     * model knows one word, which inserts (airoha_tunnel_entry) */
     int (*tun_action)(uint32_t word, bool v6, bool *frag, bool *insert_first);
     /* put slot @slot's outer headers on @frame (@len octets, at most @max, its
-     * L3 header at @l3): 0, or -1 when the model cannot build them */
-    int (*tun_encap)(uint32_t slot, uint8_t *frame, size_t *len, size_t l3,
-                     size_t max);
+     * L3 header at @l3): 0, or -1 when it cannot (airoha_tunnel_encap) */
+    int (*tun_encap)(AirohaTunTable *t, uint32_t slot, uint8_t *frame,
+                     size_t *len, size_t l3, size_t max);
     /* take them off the frame @f (its L3 header at @l3), into @out: 0, -1 when
-     * the model cannot, or AIROHA_PPE_TUN_NOT_STRIPPED */
-    int (*tun_decap)(uint32_t slot, const uint8_t *f, size_t len, size_t l3,
-                     uint8_t *out, size_t out_max, size_t *olen);
-    /* slot @slot as at most AIROHA_PPE_TUN_WORDS words, for a test to read;
-     * false when there is no such slot */
-    bool (*tun_read)(uint32_t slot, uint32_t *words);
+     * it cannot, or AIROHA_PPE_TUN_NOT_STRIPPED. The model has none */
+    int (*tun_decap)(const AirohaTunTable *t, uint32_t slot, const uint8_t *f,
+                     size_t len, size_t l3, uint8_t *out, size_t out_max,
+                     size_t *olen);
 } AirohaPpeExt;
-#define AIROHA_PPE_TUN_WORDS    20  /* what the wire's reply holds */
 
 /* What the PPE reads and writes of the frame engine around it. */
 typedef struct AirohaPpeIo {
@@ -70,6 +72,8 @@ typedef struct AirohaPpeIo {
     uint32_t (*updmem)(void *opaque, int ppe, int sel, int line, int word);
     /* the NPU counts a frame of @bytes it forwards for flow stats entry @idx */
     void (*count)(void *opaque, uint32_t idx, uint32_t bytes);
+    /* the tunnel slots */
+    AirohaTunTable *tun;
     /* what an extension adds, or NULL */
     const AirohaPpeExt *ext;
 } AirohaPpeIo;
@@ -121,7 +125,7 @@ typedef struct AirohaPpeFwd {
      * bigger than the entry's MTU (frag_mtu, the meter word's tunnel MTU
      * field): it goes to the FE's fragment port (measured on the box). With the
      * hop first it goes as it is before the tunnel insert, and each piece the
-     * NPU makes of it takes the insert (AirohaPpeExt.tun_encap) and the egress
+     * NPU makes of it takes the insert (airoha_ppe_tun_encap) and the egress
      * above (THE MODEL'S ASSUMPTION, airoha-ppe.c). frag_insert_first: the
      * insert comes first, where which frame the port gets is unread, so nothing
      * after the port is modelled */
@@ -141,6 +145,11 @@ int airoha_ppe_rx(const AirohaPpeIo *io, int ppe, int gdm, int64_t now_ms,
                   const uint8_t *frame, size_t len, uint8_t *out,
                   size_t out_max, uint32_t *crsn, uint32_t *entry,
                   AirohaPpeFwd *fwd);
+
+/* Put slot @slot's headers on @frame: an extension's tun_encap, or the model's
+ * airoha_tunnel_encap(), which says what the arguments are */
+int airoha_ppe_tun_encap(const AirohaPpeIo *io, uint32_t slot, uint8_t *frame,
+                         size_t *len, size_t l3, size_t max);
 
 /* REG_FE_FOE_TS: the PPEs' clock, one tick a second of the virtual clock */
 #define AIROHA_PPE_FOE_TS       0x0010

@@ -18,6 +18,8 @@ On Debian trixie with the packages the `Dockerfile` lists, or in its image:
 ```
 ./build.sh             # fetches QEMU 10.1.0, checks its sha256, patches and builds it in ./work
 test/smoke.sh          # fetches and builds Linux 6.18.66, unpatched, and boots it on the models
+test/tunnel-test.sh    # the tunnel table on its own, on the host: no QEMU, no guest
+test/ifc-test.sh       # the ingress classifier, likewise
 ```
 
 ```
@@ -27,10 +29,19 @@ docker run --rm -v "$PWD":/src -v qae-work:/work qemu-airoha-en7581 sh -c '/src/
 
 The smoke test checks that `airoha_eth`, `airoha_npu` and `pinctrl-airoha` bind, that a frame sent on
 GDM1 leaves the frame engine intact, that 3200 frames arriving there in bursts of 32 reach the netdev in
-order, that the PON model answers, that no model DMA missed the guest's memory, and that the kernel, built
-with lockdep, logs no warning, BUG, oops or panic. It does not use the switch driver. It boots with `clk_ignore_unused`, because 6.18's
-clock driver has a bug on that path (`test/smoke.sh` says which). `build.sh` also builds on an Apple
-silicon Mac, with HVF; the test needs Linux.
+order, that a tunnel slot reads back, that a rule of the ingress classifier moves a frame to its ring,
+that the PON model answers, that no model DMA missed the guest's memory, and that the kernel, built with
+lockdep, logs no warning, BUG, oops or panic. It does not use the switch driver. It boots with
+`clk_ignore_unused`, because 6.18's clock driver has a bug on that path (`test/smoke.sh` says which).
+`build.sh` also builds on an Apple silicon Mac, with HVF; the smoke test needs Linux.
+
+`test/tunnel-test.sh` replays what the stock firmware wrote for some thirty tunnelled flows
+(`test/tunnel-vectors.txt`), and compares what the models send with what its CPU sent. It runs from any
+directory and needs only bash and a C compiler (`CC`, default `cc`) with its address and undefined
+behaviour sanitizers.
+
+`test/ifc-test.sh` checks the ingress classifier's rules on their own, with the host's compiler and neither
+QEMU nor a guest.
 
 Your own guest:
 
@@ -61,6 +72,8 @@ test inside the guest plays both ends.
 | `airoha-fe.c` | frame engine, two QDMAs, GDM1/2/4, VIP table, ingress meters, the NPU's mailbox, the IPsec engine's register window |
 | `airoha-ppe.c` | packet processing engine: classify, hash, learn, forward, age, 6rd and DS-Lite |
 | `airoha-ppe-hash.c` | the PPE's flow hash |
+| `airoha-tunnel.c` | the frame engine's tunnel table: sending GRE, gretap and VXLAN over IPv4 |
+| `airoha-ifc.c` | the ingress classifier (IFC): its rules, their counters, and what they do with a frame |
 | `airoha-npu-fw.h` | what the NPU firmware does to the frame engine |
 | `airoha-gsw.c` | the built-in switch, its four GbE PHYs, and the board's RTL8261N |
 | `airoha-pcs.c` | GDM4's Ethernet PCS and the SCU words it reads |
@@ -93,13 +106,24 @@ its code:
 - Not modelled: WLAN offload, the PPE's DRAM table, most QoS scheduling, checksum offload (but on a
   port with a netdev of its own), segmentation offload, LRO aggregation, and forwarding between two
   switch ports. Throughput and latency mean nothing here.
-- Left out: the IFC's rule table, the frame
-  engine's tunnel table (VXLAN, GRE and L2TP offload), the outer TOS and flags of a 6rd entry, what an
-  entry's PCP bit does, the QDMAs' flow counters, the GDMs' drop of long frames, how TX completion
-  interrupts wait for their threshold, and the switch's hardware defaults. Traffic that
-  needs one of the first four is refused, not guessed at, and logged with `-d unimp`. A command written
-  to the tables' registers never reads done. `AirohaFeExt` (`airoha-fe.h`) is where a
-  file of your own can add them.
+- The tunnel table is written from what the stock firmware writes there; what the hardware sends was seen
+  for one untagged GRE flow. A slot with a header list, a tag kind or a stray bit that the stock firmware
+  never wrote is refused. Of a flow entry the model checks the type, the hop word and, for gretap and
+  VXLAN, the kind of the outer tag; it does not look at the tunnel MTU, for one. So a driver with a layout
+  of its own may be right and still fail here, and one that passes may have written something the hardware
+  does not take. THE MODEL'S ASSUMPTIONS: slots below 0x20, and VXLAN ports other than 4789, work as those
+  the stock firmware uses.
+- The outer UDP checksum of a VXLAN frame is always 0 here. What the hardware puts there is not measured
+  and may be another value, so do not grade a driver on it.
+- The IFC's rules are read from what the stock firmware writes, and from a few words read on the hardware. A
+  frame that a rule may take which uses a field or an action with no known meaning is refused and logged
+  with `-d unimp`. The opening comment of `airoha-ifc.c` lists what is left out and what is assumed, such as
+  which of two matching rules wins.
+- Left out: what an entry's PCP bit does, receiving through the tunnel table, L2TP, tunnels over PPPoE,
+  the QDMAs' flow counters, the GDMs' drop of long frames, how TX completion interrupts wait for their
+  threshold, and the switch's hardware defaults. Traffic that needs one of the first four is refused, not
+  guessed at, and logged with `-d unimp`. A command of an unknown form to the IFC's or the tunnel table
+  never reads done. `AirohaFeExt` (`airoha-fe.h`) is where a file of your own can add them.
 - Some comments mention driver features that are not in mainline. The models were tested with those
   patches; the smoke test here covers only what an unpatched kernel does.
 

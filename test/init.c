@@ -28,8 +28,12 @@
 #define PON_MAGIC	0x314e5041	/* "APN1" */
 #define REPLY		0x80
 #define FE_TX		0x01
+#define FE_PEEK		0x05
 #define FE_NPU_STATE	0x08
+#define FE_TUN_READ	0x0a
 #define FE_ARRIVE	0x0f
+#define FE_POKE		0x18
+#define FE_RING_COUNT	0x24
 #define PON_PEEK	0x11
 #define BURST		32
 #define SPORT_GDM1	(0x10u << 21)	/* the RX message's source port field */
@@ -176,6 +180,108 @@ static void frame(uint8_t *f, size_t len, const char *tag)
 	memcpy(f + sizeof(h), tag, strlen(tag) + 1);
 }
 
+/* write part 1 of tunnel slot 0x21 through the frame engine's registers, and read it back */
+static int tunnel_slot(int ws)
+{
+	static const uint32_t part[4] = { 0x4e001408, 0, 0x0a020001, 0x0a020003 };
+	uint32_t got[20];
+	struct wire w;
+	int i;
+
+	for (i = 0; i < 4; i++) {
+		wire_send(ws, FE_MAGIC, FE_POKE, 0, 0x208c - 4 * i, part[i], "", 0);
+		if (wire_wait(ws, FE_MAGIC, FE_POKE | REPLY, &w) < 0)
+			return 0;
+	}
+	wire_send(ws, FE_MAGIC, FE_POKE, 0, 0x207c, 0x00012111, "", 0);
+	if (wire_wait(ws, FE_MAGIC, FE_POKE | REPLY, &w) < 0)
+		return 0;
+	wire_send(ws, FE_MAGIC, FE_PEEK, 0, 0x207c, 0, "", 0);
+	if (wire_wait(ws, FE_MAGIC, FE_PEEK | REPLY, &w) < 0 || w.msg[1] != 0x80012110)
+		return 0;
+	wire_send(ws, FE_MAGIC, FE_TUN_READ, 0, 0x21, 0, "", 0);
+	if (wire_wait(ws, FE_MAGIC, FE_TUN_READ | REPLY, &w) < (ssize_t)sizeof(got))
+		return 0;
+	memcpy(got, w.payload, sizeof(got));
+	return !w.flags && w.msg[1] == 1 << 1 && !memcmp(got + 4, part, sizeof(part));
+}
+
+/* one request to the frame engine; whether its answer came, into @w */
+static int ask(int s, uint8_t op, uint8_t ring, uint32_t msg0, uint32_t msg1, struct wire *w)
+{
+	struct wire q = {
+		.eth = { { 2, 0xfe, 0, 0, 0, 1 }, { 2, 0, 0, 0, 0x0f, 1 }, htons(WIRE_TYPE) },
+		.magic = FE_MAGIC, .op = op, .b = ring, .msg = { msg0, msg1 },
+	};
+
+	if (send(s, &q, WIRE_HDR, 0) < 0)
+		perror("wire");
+	return wire_wait(s, FE_MAGIC, op | REPLY, w) >= 0;
+}
+
+/* a command to the IFC's tables with the data words @d; whether it reads done */
+static int ifc(int s, uint32_t cmd, uint32_t d0, uint32_t d1, uint32_t d2)
+{
+	const uint32_t d[4] = { d0, d1, d2, 0 };
+	struct wire w;
+	int i, ok = 1;
+
+	for (i = 0; i < 4; i++)
+		ok &= ask(s, FE_POKE, 0, 0x210 + 4 * i, d[i], &w);
+	return ok && ask(s, FE_POKE, 0, 0x204, cmd, &w) && ask(s, FE_PEEK, 0, 0x204, 0, &w) &&
+	       w.msg[1] >> 31;
+}
+
+/* a frame of 200 octets that arrives on GDM1 and leaves its ring to the hardware */
+static void arrive_hw(int s, const uint8_t *f)
+{
+	struct wire w = {
+		.eth = { { 2, 0xfe, 0, 0, 0, 1 }, { 2, 0, 0, 0, 0x0f, 1 }, htons(WIRE_TYPE) },
+		.magic = FE_MAGIC, .op = FE_ARRIVE, .b = 0xff, .flags = 1, .msg = { 0, SPORT_GDM1 },
+	};
+
+	memcpy(w.payload, f, 200);
+	if (send(s, &w, WIRE_HDR + 200, 0) < 0)
+		perror("wire");
+}
+
+/* the ingress classifier, by its registers: a rule on the EtherType, ring 9 and counter 3 */
+static void run_ifc(int ws, int gs)
+{
+	uint8_t f[200], got[2048];
+	uint32_t before;
+	struct wire w;
+	int ok;
+
+	frame(f, sizeof(f), "to ring 9");
+	ok = ask(ws, FE_PEEK, 0, 0x200, 0, &w) && ask(ws, FE_POKE, 0, 0x200, w.msg[1] | 1, &w);
+	arrive_hw(ws, f);
+	check("with the IFC on and its table empty, a frame reaches GDM1's netdev", ok &&
+	      next(gs, got, sizeof(got), time(NULL)) == sizeof(f) && !memcmp(got, f, sizeof(f)));
+
+	ok = ifc(ws, 0x00050803, 0, 0xc0, 0) && ifc(ws, 0x00050503, TEST_TYPE, 0xffff, 0) &&
+	     ifc(ws, 0x00050123, 0, 0, 9 << 10) && ifc(ws, 0x00050223, 0xd8030000, 0, 0);
+	check("the IFC takes a rule", ok);
+	ok = ask(ws, FE_RING_COUNT, 9, 0, 0, &w);
+	before = w.msg[0];
+	arrive_hw(ws, f);
+	ok = ok && next(gs, got, sizeof(got), time(NULL)) == sizeof(f) && !memcmp(got, f, sizeof(f));
+	ok = ok && ask(ws, FE_RING_COUNT, 9, 0, 0, &w) && w.msg[0] == before + 1;
+	check("the rule's frame comes on its ring", ok);
+	ok = ifc(ws, 0x00030031, 0, 0, 0) && ask(ws, FE_PEEK, 0, 0x210, 0, &w) && w.msg[1] == 200 &&
+	     ask(ws, FE_PEEK, 0, 0x218, 0, &w) && w.msg[1] == 1;
+	check("and in its counter", ok);
+
+	/* the same rule with bit 29 of its action part 2, whose meaning is not known */
+	ok = ifc(ws, 0x00050223, 0xf8030000, 0, 0);
+	arrive_hw(ws, f);
+	ok = ok && wire_wait(ws, FE_MAGIC, FE_ARRIVE | REPLY, &w) >= 0 && w.flags == 7;
+	check("a frame that a rule not modelled may take is refused", ok);
+	ok = ifc(ws, 0x00050223, 0, 0, 0) && ask(ws, FE_PEEK, 0, 0x200, 0, &w) &&
+	     ask(ws, FE_POKE, 0, 0x200, w.msg[1] & ~1u, &w);
+	check("the IFC goes off again", ok);
+}
+
 static void run(void)
 {
 	char wire_dev[IFNAMSIZ], gdm1[IFNAMSIZ];
@@ -227,6 +333,10 @@ static void run(void)
 	}
 	printf("NOTE %d of %d frames arriving on GDM1 reached its netdev in order\n", ok, 100 * BURST);
 	check("frames arriving on GDM1 in bursts reach its netdev intact and in order", ok == 100 * BURST);
+
+	/* 6.18's driver does not use the tunnel table */
+	check("a tunnel slot written through the registers reads back", tunnel_slot(ws));
+	run_ifc(ws, gs);
 
 	/* no mainline driver uses the PON model yet: read the word that resets to "no line selected" */
 	wire_send(ws, PON_MAGIC, PON_PEEK, 0, 0x70, 0, "", 0);

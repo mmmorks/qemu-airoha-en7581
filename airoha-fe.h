@@ -10,6 +10,7 @@
 
 #include "exec/hwaddr.h"
 #include "hw/net/airoha-gsw.h"
+#include "hw/net/airoha-ifc.h"
 #include "hw/net/airoha-ppe.h"
 
 typedef struct MemoryRegion MemoryRegion;
@@ -49,6 +50,7 @@ typedef struct AirohaFeParsed {
     uint8_t ip_proto;       /* IPv4's protocol, IPv6's first next header */
     uint8_t l4_proto;       /* past IPv6's extension headers */
     bool l4_ok;             /* the L4 header is this frame's (no fragment) */
+    size_t l4;              /* with ports: the L4 header's offset */
     bool ports;             /* TCP or UDP, its ports read */
     uint16_t sport, dport;
     uint16_t tcp_flags;     /* NS to FIN */
@@ -58,12 +60,13 @@ typedef struct AirohaFeParsed {
     uint8_t sip6[16], dip6[16];
 } AirohaFeParsed;
 
-/* What a classifier ahead of the VIP table does with a frame */
+/* What the classifier ahead of the VIP table does with a frame */
 enum {
     AIROHA_FE_EXT_NONE,         /* leaves it alone */
     AIROHA_FE_EXT_CPU,          /* sends it to the CPU, on the ring it names */
     AIROHA_FE_EXT_DROP,
     AIROHA_FE_EXT_UNMODELED,
+    AIROHA_FE_EXT_MODEL,        /* an extension's: leaves it to airoha-ifc.c */
 };
 
 /*
@@ -72,7 +75,10 @@ enum {
  */
 typedef struct AirohaFeExt {
     /* a write of @val to FE register @off, of the registers at @fe (by word
-     * offset): returns the value to store */
+     * offset): returns the value to store. The model acts on that value, so
+     * leave the tunnel table's registers alone (airoha-tunnel.h). For the IFC's
+     * command register, one with AIROHA_IFC_CMD_DONE set says that it carried
+     * the command out; without, airoha-ifc.c does */
     uint32_t (*fe_write)(uint32_t *fe, hwaddr off, uint32_t val);
     /* the same for register @off of a QDMA whose registers are at @qdma */
     uint32_t (*qdma_write)(uint32_t *qdma, hwaddr off, uint32_t val);
@@ -80,7 +86,10 @@ typedef struct AirohaFeExt {
      * queue 0 back until its threshold is reached */
     bool (*tx_irq_waits)(const uint32_t *qdma);
     /* the IFC, while it is on, on a frame from source port @sport to QDMA @q:
-     * one of the above, and for the CPU the ring *@ring of QDMA *@rq */
+     * one of the above, and for the CPU the ring *@ring of QDMA *@rq. It comes
+     * before airoha-ifc.c, which sees the frames it returns
+     * AIROHA_FE_EXT_MODEL for. airoha_fe_ifc(@fe) is the table, unless
+     * fe_write carries the commands out into one of its own */
     int (*classify)(const uint32_t *fe, int sport, int q, const uint8_t *frame,
                     size_t len, const AirohaFeParsed *p, int *rq, int *ring);
     /* whether a GDM drops an arriving frame of @len octets (no FCS) as too
@@ -91,11 +100,14 @@ typedef struct AirohaFeExt {
     /* and there the other offset in the frame engine's window that a write to
      * @off lands on too, 0 for none */
     hwaddr (*alias)(hwaddr off);
-    /* the PPE's tunnel slots and the like */
+    /* the PPE's */
     const AirohaPpeExt *ppe;
 } AirohaFeExt;
 
 /* Use @ext, for every frame engine; called from a type_init() */
 void airoha_fe_set_ext(const AirohaFeExt *ext);
+
+/* The IFC's table, of the frame engine whose registers are at @fe */
+AirohaIfc *airoha_fe_ifc(const uint32_t *fe);
 
 #endif

@@ -25,7 +25,7 @@ After the 14-byte Ethernet header: `le32` magic `AFE1`, `u8` op, `u8` qdma, `u8`
 | `0x0f` | to the model | a frame arriving on GDM *flags* (1, 2 or 4; plus bit 7 if framed), to where the GDM's forward configuration sends it. If it reaches the CPU it goes into *ring* of *qdma* with the message words, the PPE's CPU reason and entry in `m1` bits 20:0. Answered `0x8f` only when refused |
 | `0x10` | from the model | a frame the PPE forwarded; flags the PSE port, plus bit 7 if framed; `m0` and `m1` as a TX message's, `m2` the entry, `m3` the next-hop queue. To the IPsec engine (port 7): `m0` bits 29:24 the SA, `m3` the PSE port the ESP packet leaves by |
 
-Ring `0xff` on `0x0c` and `0x0f` leaves the ring to the hardware: an extension's classifier, the VIP
+Ring `0xff` on `0x0c` and `0x0f` leaves the ring to the hardware: the ingress classifier (IFC), the VIP
 table, or the CDM's map of CPU reasons, with that ring's meter. A named ring skips all of these.
 
 Why a frame is refused:
@@ -38,14 +38,14 @@ Why a frame is refused:
 | 4 | longer than its buffer: the buffer is filled and the descriptor completed with its overflow bit |
 | 5 | the switch port's link or MAC is down |
 | 6 | the switch does not send it to the CPU port |
-| 7 | something not modelled: a bound entry the PPE model cannot carry out, the IFC enabled with no extension, or a framed frame shorter than its framing |
+| 7 | something not modelled: a bound entry the PPE model cannot carry out, a frame that a rule of the IFC may take and the IFC model cannot tell, or a framed frame shorter than its framing |
 | 8 | GDM2: no PON MAC receives in O5 |
 | 9 | GDM2: its Port-ID is not in the MAC's port table |
 | 10 | longer than the GDM's long length (an extension's) |
 | 11 | GDM2: its key index names no valid key |
 | 12 | to GDM2: its T-CONT's queue is full |
 | 14 | the ring's meter dropped it |
-| 15 | an extension's classifier dropped it |
+| 15 | the IFC dropped it |
 
 ### Test operations
 
@@ -60,7 +60,7 @@ Flags are 1 in a reply when the request names something that is not there.
 | `0x07` | write entry `m0` with the 80 bytes after the header | 80 zero bytes: read the entry back with `0x06` |
 | `0x08` | the NPU's state | `r0` 1 while its firmware runs, `r1` the mailbox requests answered, `r2` the PPE's among them, `r3` the last PPE request's function |
 | `0x09` | GDM2's channel releases | `r0` how many were started, `r1` the channels released since the last `0x09` |
-| `0x0a` | read tunnel slot `m0` of an extension | its words after the header |
+| `0x0a` | read tunnel slot `m0` | `r1` the parts written, one bit each; after the header its 20 words, part 0 first, each part in the order of registers `0x208c` to `0x2080` |
 | `0x0b` | read update memory line `m2` of select `m1` of PPE `m0` | its 16 words after the header |
 | `0x0e` | plug a link partner of `m0` Mbit/s (0 unplugs) into the PHY of switch port *flags*; flags 8 the RTL8261N | `r0` the speed, `r1` the PHY's BMSR, `r2` and `r3` the port's PMCR and PCR. For the RTL8261N, `r1` and `r2` its AN and PMA status, `r3` the reads of its SerDes link word |
 | `0x18` | write `m1` into FE or QDMA register `m0`, as the CPU does | |
