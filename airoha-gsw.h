@@ -11,7 +11,7 @@
 #define HW_NET_AIROHA_GSW_H
 
 #include "exec/hwaddr.h"
-#include "hw/irq.h"
+#include "hw/core/irq.h"
 
 #define AIROHA_GSW_SIZE         0x8000
 /* the switch's CPU port, on GDM1 */

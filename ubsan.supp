@@ -1,8 +1,0 @@
-# SPDX-License-Identifier: GPL-2.0-or-later
-# UBSan suppressions for a QEMU built with --enable-ubsan (UBSAN_OPTIONS=suppressions=<this file>):
-# QEMU 10.1's own undefined behaviour that every guest reaches, never a site in our models.
-# <check>:<function or source file>. Measured 2026-10-31: these and nothing else, once per guest.
-#
-# address_space_write_rom_internal's FLUSH_CACHE pass (address_space_flush_icache_range, the
-# ROM/kernel load) is called with buf NULL and still does buf += l
-pointer-overflow:system/physmem.c

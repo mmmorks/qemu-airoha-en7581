@@ -6,9 +6,9 @@
  #include "system/tcg.h"
 +#include "system/hw_accel.h"
  #include "target/arm/multiprocessing.h"
+ #include "trace.h"
  
- #ifndef DEBUG_ARM_POWERCTL
-@@ -64,6 +65,15 @@
+@@ -59,6 +60,15 @@
      ARMCPU *target_cpu = ARM_CPU(target_cpu_state);
      struct CpuOnInfo *info = (struct CpuOnInfo *) data.host_ptr;
  

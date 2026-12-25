@@ -10,8 +10,8 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 # QEMU's headers, empty: ifc-test.h has what the model uses of them
-mkdir -p "$tmp/hw/net" "$tmp/qemu" "$tmp/exec"
-touch "$tmp/qemu/osdep.h" "$tmp/qemu/bitops.h" "$tmp/qemu/log.h" "$tmp/exec/hwaddr.h" "$tmp/hw/irq.h"
+mkdir -p "$tmp/hw/net" "$tmp/hw/core" "$tmp/qemu" "$tmp/exec"
+touch "$tmp/qemu/osdep.h" "$tmp/qemu/bitops.h" "$tmp/qemu/log.h" "$tmp/exec/hwaddr.h" "$tmp/hw/core/irq.h"
 cp "$here"/../airoha-*.h "$tmp/hw/net/"
 
 "${CC:-cc}" -std=gnu11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \

@@ -33,10 +33,11 @@
 #include "qemu/log.h"
 #include "qemu/bswap.h"
 #include "qapi/error.h"
+#include "qapi/qapi-type-infos-common.h"
 #include "qapi/visitor.h"
 #include "qemu/timer.h"
-#include "hw/sysbus.h"
-#include "hw/qdev-properties.h"
+#include "hw/core/sysbus.h"
+#include "hw/core/qdev-properties.h"
 #include "system/device_tree.h"
 #include "hw/net/airoha-i2c.h"
 
@@ -467,8 +468,8 @@ static void ald_init(Object *obj)
     sysbus_init_mmio(SYS_BUS_DEVICE(obj), &s->iomem);
     for (i = 0; i < DDMI_N; i++) {
         s->ddmi[i] = ddmi_defaults[i];
-        object_property_add(obj, ddmi_names[i], "uint16", ald_get_u16,
-                            ald_set_u16, NULL, &s->ddmi[i]);
+        object_property_add(obj, ddmi_names[i], "uint16", &uint16_type_info,
+                            ald_get_u16, ald_set_u16, NULL, &s->ddmi[i]);
     }
     object_property_add_bool(obj, "running", ald_get_running, NULL);
 }

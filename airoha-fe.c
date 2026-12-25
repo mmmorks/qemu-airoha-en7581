@@ -46,10 +46,10 @@
 #include "qemu/timer.h"
 #include "qemu/main-loop.h"
 #include "qapi/error.h"
-#include "hw/sysbus.h"
-#include "hw/irq.h"
-#include "hw/qdev-properties.h"
-#include "hw/qdev-properties-system.h"
+#include "hw/core/sysbus.h"
+#include "hw/core/irq.h"
+#include "hw/core/qdev-properties.h"
+#include "hw/core/qdev-properties-system.h"
 #include "net/net.h"
 #include "net/checksum.h"
 #include "system/address-spaces.h"
@@ -2453,7 +2453,8 @@ static void afe_npu_tunnel_reply(AirohaFEState *s, uint8_t which,
 {
     const uint8_t *data = which ? s->npu_tun_frame : s->npu_tun_msg;
     size_t len = which ? s->npu_tun_frame_len : s->npu_tun_msg_len;
-    g_autofree uint8_t *p = g_malloc0(AFE_HDR_LEN + len);
+    size_t size = AFE_HDR_LEN + MAX(len, 26);
+    g_autofree uint8_t *p = g_malloc0(size);
 
     msg[0] = s->npu_tun_msgs;
     msg[1] = s->npu_tun_msg_len;
@@ -2463,7 +2464,7 @@ static void afe_npu_tunnel_reply(AirohaFEState *s, uint8_t which,
     if (data && which <= 1) {
         memcpy(p + AFE_HDR_LEN, data, len);
     }
-    qemu_send_packet(qemu_get_queue(s->nic), p, AFE_HDR_LEN + len);
+    qemu_send_packet(qemu_get_queue(s->nic), p, size);
 }
 
 /* op 0x1d's reply: SA msg[0]'s committed window after the header */
@@ -4028,6 +4029,9 @@ static void afe_realize(DeviceState *dev, Error **errp)
     s->nic = qemu_new_nic(&afe_net_info, &s->conf,
                           object_get_typename(OBJECT(dev)), dev->id,
                           &dev->mem_reentrancy_guard, s);
+    /* a wire frame carries another frame after its header (WIRE.md): QEMU's
+     * padding to 60 octets would lengthen that one */
+    qemu_get_queue(s->nic)->do_not_pad = true;
     qemu_format_nic_info_str(qemu_get_queue(s->nic), s->conf.macaddr.a);
     s->sram = g_malloc0(sizeof(*s->sram) * FOE_SRAM_ENTRIES);
     s->npu = g_malloc0(AFE_NPU_SIZE);

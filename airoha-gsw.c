@@ -33,7 +33,7 @@
 #include "qemu/bitops.h"
 #include "qemu/bswap.h"
 #include "qemu/log.h"
-#include "hw/irq.h"
+#include "hw/core/irq.h"
 #include "system/device_tree.h"
 #include "hw/arm/fdt.h"
 #include "hw/net/airoha-gpio.h"

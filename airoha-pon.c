@@ -44,10 +44,10 @@
 #include "qemu/bswap.h"
 #include "qemu/error-report.h"
 #include "qapi/error.h"
-#include "hw/sysbus.h"
-#include "hw/irq.h"
-#include "hw/qdev-properties.h"
-#include "hw/qdev-properties-system.h"
+#include "hw/core/sysbus.h"
+#include "hw/core/irq.h"
+#include "hw/core/qdev-properties.h"
+#include "hw/core/qdev-properties-system.h"
 #include "net/net.h"
 #include "crypto/aes.h"
 #include "system/address-spaces.h"
@@ -2126,6 +2126,9 @@ static void apn_realize(DeviceState *dev, Error **errp)
     s->nic = qemu_new_nic(&apn_net_info, &s->conf,
                           object_get_typename(OBJECT(dev)), dev->id,
                           &dev->mem_reentrancy_guard, s);
+    /* a wire frame carries another frame after its header (WIRE.md): QEMU's
+     * padding to 60 octets would lengthen that one */
+    qemu_get_queue(s->nic)->do_not_pad = true;
     qemu_format_nic_info_str(qemu_get_queue(s->nic), s->conf.macaddr.a);
     s->x_gem = g_malloc0(X_PORTS * sizeof(*s->x_gem));
     apn_counting = s;

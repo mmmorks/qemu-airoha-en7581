@@ -16,7 +16,7 @@ works here may still fail on a real chip; one that fails here usually has a bug 
 On Debian trixie with the packages the `Dockerfile` lists, or in its image:
 
 ```
-./build.sh             # fetches QEMU 10.1.0, checks its sha256, patches and builds it in ./work
+./build.sh             # fetches QEMU 11.2.0, checks its sha256, patches and builds it in ./work
 test/smoke.sh          # fetches and builds Linux 6.18.66, unpatched, and boots it on the models
 test/tunnel-test.sh    # the tunnel table on its own, on the host: no QEMU, no guest
 test/ifc-test.sh       # the ingress classifier, likewise
@@ -27,13 +27,14 @@ docker build -t qemu-airoha-en7581 .
 docker run --rm -v "$PWD":/src -v qae-work:/work qemu-airoha-en7581 sh -c '/src/build.sh /work && /src/test/smoke.sh /work'
 ```
 
-The smoke test checks that `airoha_eth`, `airoha_npu` and `pinctrl-airoha` bind, that a frame sent on
-GDM1 leaves the frame engine intact, that 3200 frames arriving there in bursts of 32 reach the netdev in
-order, that a tunnel slot reads back, that a rule of the ingress classifier moves a frame to its ring,
-that the PON model answers, that no model DMA missed the guest's memory, and that the kernel, built with
-lockdep, logs no warning, BUG, oops or panic. It does not use the switch driver. It boots with
-`clk_ignore_unused`, because 6.18's clock driver has a bug on that path (`test/smoke.sh` says which).
-`build.sh` also builds on an Apple silicon Mac, with HVF; the smoke test needs Linux.
+The smoke test checks that `airoha_eth`, `airoha_npu` and `pinctrl-airoha` bind, that a frame sent on GDM1
+leaves the frame engine intact, that 3200 frames arriving there in bursts of 32 reach the netdev in order,
+that a frame of 20 octets is not padded on its way, that a tunnel slot reads back, that a rule of the
+ingress classifier moves a frame to its ring, that the PON model answers, that no model DMA missed the
+guest's memory, and that the kernel, built with lockdep, logs no warning, BUG, oops or panic. It does not
+use the switch driver. It boots with `clk_ignore_unused`, because 6.18's clock driver has a bug on that path
+(`test/smoke.sh` says which). `build.sh` also builds on an Apple silicon Mac, with HVF; the smoke test needs
+Linux.
 
 `test/tunnel-test.sh` replays what the stock firmware wrote for some thirty tunnelled flows
 (`test/tunnel-vectors.txt`), and compares what the models send with what its CPU sent. What they strip is
@@ -54,7 +55,8 @@ work/qemu/build/qemu-system-aarch64 -M virt,gic-version=3,airoha-fe=fe0,airoha-p
 ```
 
 `airoha-fe=<netdev>` adds the frame engine and everything around it, `airoha-pon=<netdev>` the PON side
-(it needs the first). To plug a host into a LAN port instead, give a switch port a netdev of its own:
+(it needs the first). The frame engine has the addresses of `-M virt`'s optional `sbsa-gwdt`
+watchdog: do not add both. To plug a host into a LAN port instead, give a switch port a netdev of its own:
 `-netdev user,id=lan1 -global airoha-fe.swp1=lan1`.
 
 ## The wire

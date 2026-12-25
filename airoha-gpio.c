@@ -32,9 +32,10 @@
 #include "qemu/log.h"
 #include "qemu/error-report.h"
 #include "qapi/error.h"
+#include "qapi/qapi-type-infos-common.h"
 #include "qapi/visitor.h"
-#include "hw/sysbus.h"
-#include "hw/irq.h"
+#include "hw/core/sysbus.h"
+#include "hw/core/irq.h"
 #include "system/device_tree.h"
 #include "hw/arm/fdt.h"
 #include "hw/net/airoha-gpio.h"
@@ -358,16 +359,16 @@ static void agpio_class_init(ObjectClass *klass, const void *data)
 
     dc->realize = agpio_realize;
     device_class_set_legacy_reset(dc, agpio_reset);
-    object_class_property_add(klass, "inputs", "uint64", agpio_get_u64,
-                              agpio_set_inputs, NULL, NULL);
+    object_class_property_add(klass, "inputs", "uint64", &uint64_type_info,
+                              agpio_get_u64, agpio_set_inputs, NULL, NULL);
     object_class_property_set_description(klass, "inputs",
         "What the board drives on each line that is not an output");
-    object_class_property_add(klass, "outputs", "uint64", agpio_get_u64,
-                              NULL, NULL, NULL);
+    object_class_property_add(klass, "outputs", "uint64", &uint64_type_info,
+                              agpio_get_u64, NULL, NULL, NULL);
     object_class_property_set_description(klass, "outputs",
         "The data bits of the lines that are outputs");
     object_class_property_add(klass, "output-enables", "uint64",
-                              agpio_get_u64, NULL, NULL, NULL);
+                              &uint64_type_info, agpio_get_u64, NULL, NULL, NULL);
     object_class_property_set_description(klass, "output-enables",
         "The lines that are outputs");
 }

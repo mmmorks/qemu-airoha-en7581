@@ -11,8 +11,8 @@
 # the Dockerfile lists Debian's; on macOS, Homebrew's glib, dtc, libslirp, ninja, pkgconf and python.
 set -euo pipefail
 
-QEMU_VER=10.1.0
-QEMU_SHA=e0517349b50ca73ebec2fa85b06050d5c463ca65c738833bd8fc1f15f180be51
+QEMU_VER=11.2.0
+QEMU_SHA=baae6eac4a6dbeffaff194e23f0fe7f72514480071bb2d0f0e9b70c3b4aaded5
 
 here="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "${1:-$here/work}"
@@ -40,7 +40,9 @@ models() {
 }
 
 patches=(virt-airoha-fe.patch)
-conf=(--target-list=aarch64-softmmu --disable-docs --disable-werror)
+# --disable-download: configure would fetch Python packages for QEMU's own tooling, of whatever version
+# is current; virt-airoha-fe.patch drops them from what it asks for
+conf=(--target-list=aarch64-softmmu --disable-docs --disable-werror --disable-download)
 if [ "$(uname -s)" = Darwin ]; then
 	# hvf-cpu-on: a vCPU that called PSCI CPU_OFF comes back where CPU_ON says; darwin-clock: the
 	# models' clock and the guest's stay together over a host sleep

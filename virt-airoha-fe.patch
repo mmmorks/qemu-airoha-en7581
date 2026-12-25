@@ -1,19 +1,19 @@
 --- a/hw/arm/virt.c
 +++ b/hw/arm/virt.c
-@@ -88,6 +88,9 @@
+@@ -89,6 +89,9 @@
  #include "hw/virtio/virtio-md-pci.h"
  #include "hw/virtio/virtio-iommu.h"
  #include "hw/char/pl011.h"
 +#include "hw/net/airoha-fe.h"
 +#include "hw/net/airoha-gpio.h"
 +#include "hw/net/airoha-pon.h"
+ #include "hw/core/cpu.h"
  #include "hw/cxl/cxl.h"
  #include "hw/cxl/cxl_host.h"
- #include "qemu/guest-random.h"
-@@ -2464,6 +2467,36 @@
-
+@@ -3219,6 +3222,36 @@
+ 
      create_rtc(vms);
-
+ 
 +    /*
 +     * The EN7581 frame-engine model (its NPU at 0x0f100000, SPIs 208-222,
 +     * its switch at 0x0f008000, SPI 223), for the airoha_eth harness, and
@@ -47,8 +47,8 @@
      create_pcie(vms);
      create_cxl_host_reg_region(vms);
  
-@@ -2664,6 +2697,36 @@
-     vms->its = value;
+@@ -3515,6 +3548,36 @@
+     vms->virtio_transports = transports;
  }
  
 +static char *virt_get_airoha_fe(Object *obj, Error **errp)
@@ -84,9 +84,9 @@
  static bool virt_get_dtb_randomness(Object *obj, Error **errp)
  {
      VirtMachineState *vms = VIRT_MACHINE(obj);
-@@ -3351,6 +3414,17 @@
-                                           "Set on/off to enable/disable "
-                                           "ITS instantiation");
+@@ -4329,6 +4392,17 @@
+                                           "Set MSI settings. "
+                                           "Valid values are auto, gicv2m, its and off");
  
 +    object_class_property_add_str(oc, "airoha-fe", virt_get_airoha_fe,
 +                                  virt_set_airoha_fe);
@@ -104,16 +104,16 @@
                                     virt_set_dtb_randomness);
 --- a/hw/net/meson.build
 +++ b/hw/net/meson.build
-@@ -71,4 +71,6 @@
- ), if_false: files('rocker/qmp-norocker.c'))
- system_ss.add(files('rocker/rocker-hmp-cmds.c'))
+@@ -72,4 +72,6 @@
+ 
+ system_ss.add(when: 'CONFIG_RASPI', if_true: files('bcm2838_genet.c'))
  
 +subdir('airoha')
 +
  subdir('can')
 --- a/include/hw/arm/virt.h
 +++ b/include/hw/arm/virt.h
-@@ -154,6 +154,8 @@
+@@ -178,6 +178,8 @@
      bool mte;
      bool dtb_randomness;
      bool second_ns_uart_present;
@@ -122,3 +122,12 @@
      OnOffAuto acpi;
      VirtGICType gic_version;
      VirtIOMMUType iommu;
+--- a/pythondeps.toml
++++ b/pythondeps.toml
+@@ -38,6 +38,2 @@
+ [tooling]
+-"qemu.qmp" = { accepted = ">=0.0.5", installed = "0.0.6" }
+-"qemu" = { path = "python/" }
+-"setuptools" = { accepted = ">=63.1.0" }
+-"wheel" = { accepted = ">=0.41.2" }
+ # pip should be guaranteed by mkvenv, this is merely a sanity check for

@@ -334,6 +334,12 @@ static void run(void)
 	printf("NOTE %d of %d frames arriving on GDM1 reached its netdev in order\n", ok, 100 * BURST);
 	check("frames arriving on GDM1 in bursts reach its netdev intact and in order", ok == 100 * BURST);
 
+	/* 58 octets with the wire's header: padded to Ethernet's 60 it would arrive 2 longer */
+	frame(f, 20, "");
+	wire_send(ws, FE_MAGIC, FE_ARRIVE, 1, 0, SPORT_GDM1, f, 20);
+	n = next(gs, got, sizeof(got), time(NULL));
+	check("a frame of 20 octets arrives as it was sent, not padded", n == 20 && !memcmp(got, f, 20));
+
 	/* 6.18's driver does not use the tunnel table */
 	check("a tunnel slot written through the registers reads back", tunnel_slot(ws));
 	run_ifc(ws, gs);
