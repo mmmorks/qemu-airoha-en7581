@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The qemu-airoha-en7581 authors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! GDM4's PCS, the EN7581's Ethernet PCS ("airoha,an7581-pcs-eth"), and the SCU
-//! it reads ("airoha,en7581-scu"), as OpenWrt's drivers/net/pcs/airoha and
+//! it reads ("airoha,en7581-scu"), as `OpenWrt`'s drivers/net/pcs/airoha and
 //! clk-en7523 use them, so that the in-band USXGMII link with the RTL8261N
 //! (gsw/lib.rs) comes up.
 //!
@@ -16,7 +16,7 @@
 //!    reset. Block lock follows the lane, signal detect the RTL8261N alone
 //!  - the in-band USXGMII word and the auto-negotiation status
 //!  - the RX frequency detector's lock
-//!  - the SCU's product ID, PCIe reference clock enables and reset words
+//!  - the SCU's product ID, `PCIe` reference clock enables and reset words
 //!
 //! Not modelled: HSGMII, SGMII and 10GBASE-R, interrupts, the XFI MAC's
 //! counters, the SCU's clock rates, any effect of a reset line on the windows'
@@ -60,7 +60,7 @@ pub struct AirohaPcs {
     parent_obj: ParentField<SysBusDevice>,
     iomem: MemoryRegion,
     scu_iomem: MemoryRegion,
-    /// null before airoha_pcs_attach()
+    /// null before `airoha_pcs_attach()`
     gsw: BqlCell<Switch>,
     regs: BqlRefCell<Regs>,
 }

@@ -6,7 +6,7 @@
 
 use std::fmt;
 
-/// The master's registers (AI2C_SIZE in airoha-i2c.c)
+/// The master's registers (`AI2C_SIZE` in airoha-i2c.c)
 pub const SIZE: usize = 0x100;
 const SM0CTL1: usize = 0x44;
 const SM0CTL1_TRI: u32 = 1 << 0;
@@ -36,7 +36,7 @@ const LD_SPACE: usize = 0x10000;
 /// The longest write it keeps whole
 const LD_MSG_MAX: usize = 64;
 
-/// The two slaves, as the wire numbers their spaces too (AIROHA_EN7572_CTL and
+/// The two slaves, as the wire numbers their spaces too (`AIROHA_EN7572_CTL` and
 /// _DIAG)
 const CONTROL: usize = 0;
 const DIAG: usize = 1;
@@ -80,16 +80,16 @@ const TX_UNMEASURED: u16 = 1;
 /// 45 C, 3.30 V, 10 mA, 2.0 mW, 15.8 uW: the model's, not the box's
 const DDMI_DEFAULTS: [u16; DDMI_N] = [45 << 8, 33000, 5000, 20000, 158];
 
-/// airoha-i2c.h's AIROHA_EN7572_WIRE_
+/// airoha-i2c.h's `AIROHA_EN7572_WIRE_*`
 const WIRE_STATE: u8 = 0;
 const WIRE_DDMI: u8 = 1;
 const WIRE_SET: u8 = 2;
 const WIRE_WORD: u8 = 3;
 const WIRE_MEM: u8 = 4;
-/// AIROHA_EN7572_PROG and _DATA, the spaces after the two slaves
+/// `AIROHA_EN7572_PROG` and _DATA, the spaces after the two slaves
 const PROG: u8 = 2;
 const DATA: u8 = 3;
-/// AIROHA_EN7572_WIRE_MAX, the most bytes a MEM reply carries
+/// `AIROHA_EN7572_WIRE_MAX`, the most bytes a MEM reply carries
 pub const WIRE_MAX: usize = 1024;
 
 /// What the chip finds around it at an access
@@ -112,7 +112,7 @@ pub enum Fault {
 }
 
 impl Fault {
-    /// Whether the model lacks it (LOG_UNIMP), or the guest is wrong
+    /// Whether the model lacks it (`LOG_UNIMP`), or the guest is wrong
     pub fn unimplemented(&self) -> bool {
         matches!(self, Self::LongWrite)
     }
@@ -367,10 +367,10 @@ impl Regs {
     }
 
     fn command(&mut self, val: u32, around: Around, log: Log) {
-        let len = (val >> 8 & 7) as usize + 1;
+        let len = ((val >> 8) & 7) as usize + 1;
         let mut ack = 0;
 
-        match val >> 4 & 7 {
+        match (val >> 4) & 7 {
             CMD_START => {
                 self.end(around, log);
                 self.bus = Bus::Address;
@@ -380,7 +380,8 @@ impl Regs {
             CMD_STOP => self.end(around, log),
             mode => log(Fault::Command(mode)),
         }
-        self.regs[SM0CTL1 / 4] = val & !(SM0CTL1_TRI | SM0CTL1_ACK_MASK) | ack << SM0CTL1_ACK_SHIFT;
+        self.regs[SM0CTL1 / 4] =
+            val & !(SM0CTL1_TRI | SM0CTL1_ACK_MASK) | (ack << SM0CTL1_ACK_SHIFT);
     }
 
     /// The bus leaves a message: a START that repeats, or a STOP
@@ -395,7 +396,7 @@ impl Regs {
     /// The first `len` bytes of SM0D0 and SM0D1 onto the bus. Returns their
     /// acknowledge bits.
     fn send(&mut self, len: usize, log: Log) -> u32 {
-        let data = u64::from(self.regs[SM0D1 / 4]) << 32 | u64::from(self.regs[SM0D0 / 4]);
+        let data = (u64::from(self.regs[SM0D1 / 4]) << 32) | u64::from(self.regs[SM0D0 / 4]);
         let data = data.to_le_bytes();
 
         match self.bus {
@@ -450,7 +451,7 @@ impl Regs {
         self.chip.running
     }
 
-    /// The OLT's value of reading `i`, of DDMI_N
+    /// The OLT's value of reading `i`, of `DDMI_N`
     pub fn ddmi(&self, i: usize) -> u16 {
         self.chip.ddmi[i]
     }
@@ -459,8 +460,8 @@ impl Regs {
         self.chip.ddmi[i] = val;
     }
 
-    /// The PON wire's laser-driver op (airoha_en7572_wire in airoha-i2c.h):
-    /// `msg` becomes the reply's. Returns the reply's bytes, at most WIRE_MAX, or
+    /// The PON wire's laser-driver op (`airoha_en7572_wire` in airoha-i2c.h):
+    /// `msg` becomes the reply's. Returns the reply's bytes, at most `WIRE_MAX`, or
     /// None, with `msg` as it was, for what is no request.
     pub fn wire(
         &mut self,
@@ -474,7 +475,7 @@ impl Regs {
         match sub {
             WIRE_STATE => {
                 *msg = [
-                    u32::from(chip.running) | u32::from(around.light) << 1,
+                    u32::from(chip.running) | (u32::from(around.light) << 1),
                     chip.runs,
                     chip.prog.words,
                     chip.data.words,
@@ -489,7 +490,7 @@ impl Regs {
                     chip.ddmi[DDMI_RX] = msg[2] as u16;
                 }
                 let two = |lo: usize, hi: usize| {
-                    u32::from(chip.ddmi[lo]) | u32::from(chip.ddmi[hi]) << 16
+                    u32::from(chip.ddmi[lo]) | (u32::from(chip.ddmi[hi]) << 16)
                 };
                 *msg = [
                     two(DDMI_TEMP, DDMI_VCC),

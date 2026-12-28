@@ -72,7 +72,10 @@ use util::{
     non_camel_case_types,
     non_snake_case,
     non_upper_case_globals,
-    unsafe_op_in_unsafe_fn
+    unsafe_op_in_unsafe_fn,
+    clippy::all,
+    clippy::pedantic,
+    clippy::restriction
 )]
 mod sys {
     use qom::bindings::{Object, ObjectClass};
@@ -261,7 +264,9 @@ impl Nic {
     pub fn open<T: NicDevice>(&self, dev: &T, setup: NicSetup) {
         assert!(bql::is_locked() && self.0.get().is_null());
         // SAFETY: six octets, as a MACAddr is
-        unsafe { sys::qemu_macaddr_default_if_unset(setup.mac.0.as_ptr().cast()) };
+        unsafe {
+            sys::qemu_macaddr_default_if_unset(setup.mac.0.as_ptr().cast());
+        }
         let mut mac = setup.mac.get();
         let port = Box::into_raw(Box::new(Port {
             dev: keep(dev),
@@ -289,7 +294,7 @@ impl Nic {
                 addr_of_mut!((*port).info),
                 addr_of_mut!((*port).conf),
                 T::TYPE_NAME.as_ptr(),
-                setup.name.map_or(id.cast_const(), CStr::as_ptr),
+                setup.name.map_or_else(|| id.cast_const(), CStr::as_ptr),
                 guard(dev),
                 port.cast(),
             );
@@ -374,7 +379,7 @@ unsafe extern "C" fn link_changed<T: NicDevice>(nc: *mut sys::NetClientState) {
 #[derive(Clone, Copy)]
 pub struct Dma(MemTxAttrs);
 
-/// An access that failed, or a part of one that did: QEMU's MemTxResult
+/// An access that failed, or a part of one that did: QEMU's `MemTxResult`
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DmaError(pub u32);
 
@@ -387,7 +392,7 @@ const fn check(r: u32) -> Result<(), DmaError> {
 }
 
 impl Dma {
-    /// MEMTXATTRS_UNSPECIFIED
+    /// `MEMTXATTRS_UNSPECIFIED`
     pub const UNSPECIFIED: Self = Self(MEMTXATTRS_UNSPECIFIED);
 
     /// Marked as `id`'s, for what answers the access
@@ -513,7 +518,9 @@ impl Bh {
     pub fn schedule(&self) {
         assert!(!self.0.get().is_null(), "a Bh is used before it is open");
         // SAFETY: open() made it, and it is never deleted
-        unsafe { qemu_bh_schedule(self.0.get()) };
+        unsafe {
+            qemu_bh_schedule(self.0.get());
+        }
     }
 }
 

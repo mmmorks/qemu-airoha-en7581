@@ -1,9 +1,9 @@
 // Copyright (C) 2026 The qemu-airoha-en7581 authors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The EN7581 built-in switch, as the Linux mt7530 driver
-//! ("airoha,en7581-switch", mt7530-mmio) and the AN7581 GbE PHY driver
+//! ("airoha,en7581-switch", mt7530-mmio) and the AN7581 `GbE` PHY driver
 //! (mtk-ge-soc) use it, so that DSA on GDM1 runs under -M virt. The frame engine
-//! (fe/lib.rs) maps its window at 0x8000, as on the SoC.
+//! (fe/lib.rs) maps its window at 0x8000, as on the `SoC`.
 //!
 //! Except where a comment says MEASURED or "read on the box", this is OUR
 //! READING of the hardware, from the drivers' register use. A register not named
@@ -13,29 +13,29 @@
 //!  - frames between the CPU port (6) and ports 1 to 4, by special tag, port
 //!    matrix, link and MAC enables
 //!  - the ARL and VLAN tables as storage: no address is learned
-//!  - the PHY indirect access, clause 22 and 45, and four GbE PHYs at MDIO 9 to
+//!  - the PHY indirect access, clause 22 and 45, and four `GbE` PHYs at MDIO 9 to
 //!    12, with their link, interrupt and analog calibration block
 //!  - the Q1000K board's RTL8261N at MDIO 8, clause 45 only, reset by GPIO 27
-//!    (airoha_gsw_set_rtl8261n turns it on)
+//!    (`airoha_gsw_set_rtl8261n` turns it on)
 //!  - the port MIB's frame and byte counters
 //!
 //! Every register resets to 0. An extension can give the switch the hardware's
-//! own defaults (AirohaGswExt).
+//! own defaults (`AirohaGswExt`).
 //!
 //! Not modelled: forwarding between ports other than the CPU port, VLAN egress
 //! tagging, STP states, the other MIB counters, rate limiting, mirroring, LEDs,
 //! EEE, the PHYs' Rx offset calibration, and any effect of a calibrated trim on
 //! the signal.
 //!
-//! The registers, tables and frames are in gsw/regs.rs, the GbE PHYs in gsw/phy.rs
+//! The registers, tables and frames are in gsw/regs.rs, the `GbE` PHYs in gsw/phy.rs
 //! and the RTL8261N in gsw/rtl8261n.rs. Here is what airoha-gsw.h promises C: it
-//! says what each function does, and its AirohaGswExt is written out again below.
+//! says what each function does, and its `AirohaGswExt` is written out again below.
 //! The switch is described to the guest in airoha-gsw.c.
 //!
 //! Who can call back into the switch while `state` is borrowed: nobody. It is
 //! borrowed for one step of gsw/regs.rs, and the calls that leave the model are
 //! made with it free: the interrupt line and the log; the GPIO model, which calls
-//! lines_changed() when line 27 may have moved; and an extension's `reset`. Only
+//! `lines_changed()` when line 27 may have moved; and an extension's `reset`. Only
 //! an extension's `read` is called with `state` borrowed, for reading, since it
 //! gets the registers themselves; it does not get the switch.
 
@@ -54,7 +54,7 @@ use util::{log::LogGuard, prelude::*};
 use regs::{Effects, Switch, SIZE};
 use rtl8261n::Xphy;
 
-/// QEMU's, behind a qemu_irq
+/// QEMU's, behind a `qemu_irq`
 #[repr(C)]
 pub struct IRQState {
     _opaque: [u8; 0],
@@ -70,7 +70,7 @@ extern "C" {
 /// The RTL8261N's reset, low asserted
 const XPHY_RESET_LINE: u32 = 27;
 
-/// AirohaGswExt in airoha-gsw.h
+/// `AirohaGswExt` in airoha-gsw.h
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct AirohaGswExt {
@@ -106,7 +106,9 @@ impl AirohaGsw {
         }
         if let Some(level) = irq {
             // SAFETY: airoha_gsw_new()'s caller vouched for the line
-            unsafe { qemu_set_irq(*self.irq, level.into()) };
+            unsafe {
+                qemu_set_irq(*self.irq, level.into());
+            }
         }
         r
     }
@@ -116,7 +118,9 @@ impl AirohaGsw {
         if let Some(ext) = self.ext.get() {
             // SAFETY: airoha_gsw_set_ext()'s caller vouched for it; it gets the
             // window's words, which nothing else has yet
-            unsafe { (ext.reset)(regs.as_mut_ptr()) };
+            unsafe {
+                (ext.reset)(regs.as_mut_ptr());
+            }
         }
         self.change(|s| s.reset(regs));
     }
@@ -144,14 +148,14 @@ impl AirohaGsw {
         let mut lines = 0;
         // SAFETY: it writes the lines and calls nobody
         let known = unsafe { airoha_gpio_lines(&mut lines) };
-        let low = known && lines >> XPHY_RESET_LINE & 1 == 0;
+        let low = known && (lines >> XPHY_RESET_LINE) & 1 == 0;
         if let Some(x) = &mut self.state.borrow_mut().xphy {
             x.reset_line(low);
         }
     }
 }
 
-/// Not log_mask_ln!(): QEMU 11.2.0's rust_fwrite() returns 0 when it wrote, which
+/// Not `log_mask_ln!()`: QEMU 11.2.0's `rust_fwrite()` returns 0 when it wrote, which
 /// Rust takes for a failure, so a line ends after its first piece. This is one
 /// piece.
 fn log_guest_error(what: &str) {
@@ -163,7 +167,7 @@ fn log_guest_error(what: &str) {
     }
 }
 
-/// The GPIO model's call (airoha_gpio_watch)
+/// The GPIO model's call (`airoha_gpio_watch`)
 ///
 /// # Safety
 /// `gsw` is a switch.
@@ -181,7 +185,9 @@ unsafe fn octets(frame: *const u8, len: usize) -> Vec<u8> {
     let mut copy = vec![0; len];
     if len != 0 {
         // SAFETY: the caller's, and the copy has as many
-        unsafe { frame.copy_to_nonoverlapping(copy.as_mut_ptr(), len) };
+        unsafe {
+            frame.copy_to_nonoverlapping(copy.as_mut_ptr(), len);
+        }
     }
     copy
 }
@@ -252,12 +258,14 @@ pub unsafe extern "C" fn airoha_gsw_set_rtl8261n(gsw: *const AirohaGsw) {
     }
     g.state.borrow_mut().xphy = Some(Xphy::new());
     // SAFETY: a switch is never freed
-    unsafe { airoha_gpio_watch(lines_changed, gsw.cast_mut().cast()) };
+    unsafe {
+        airoha_gpio_watch(lines_changed, gsw.cast_mut().cast());
+    }
     g.lines_changed();
 }
 
 /// # Safety
-/// `gsw` is a switch; `frame` as octets() has it.
+/// `gsw` is a switch; `frame` as `octets()` has it.
 #[no_mangle]
 pub unsafe extern "C" fn airoha_gsw_tx(
     gsw: *const AirohaGsw,
@@ -271,7 +279,7 @@ pub unsafe extern "C" fn airoha_gsw_tx(
 }
 
 /// # Safety
-/// `gsw` is a switch; `frame` as octets() has it; `tagged` is writable.
+/// `gsw` is a switch; `frame` as `octets()` has it; `tagged` is writable.
 #[no_mangle]
 pub unsafe extern "C" fn airoha_gsw_rx(
     gsw: *const AirohaGsw,
@@ -285,7 +293,9 @@ pub unsafe extern "C" fn airoha_gsw_rx(
     match gsw.change(|s| s.rx(port, &frame)) {
         Ok(tag) => {
             // SAFETY: the caller's
-            unsafe { tagged.write(tag) };
+            unsafe {
+                tagged.write(tag);
+            }
             0
         }
         Err(why) => why as c_int,
@@ -305,7 +315,9 @@ pub unsafe extern "C" fn airoha_gsw_link(
     let answer = unsafe { &*gsw }.change(|s| s.link(port, speed));
     if let Some(words) = answer {
         // SAFETY: the caller's
-        unsafe { state.cast::<[u32; 4]>().write(words) };
+        unsafe {
+            state.cast::<[u32; 4]>().write(words);
+        }
     }
     answer.is_some()
 }
@@ -318,7 +330,9 @@ pub unsafe extern "C" fn airoha_gsw_xphy_usxgmii(gsw: *const AirohaGsw, speed: *
     let gsw = unsafe { &*gsw };
     let rate = gsw.state.borrow().xphy.as_ref().and_then(Xphy::usxgmii);
     // SAFETY: the caller's
-    unsafe { speed.write(rate.unwrap_or(0)) };
+    unsafe {
+        speed.write(rate.unwrap_or(0));
+    }
     rate.is_some()
 }
 

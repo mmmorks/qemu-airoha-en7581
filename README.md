@@ -85,6 +85,17 @@ because the stock firmware handled the recorded traffic without using the tunnel
 table. The ingress classifier test checks rule matching and includes a negative
 control. The final `FAIL` line for the deliberately altered rule is expected.
 
+### Lint the Rust
+
+```sh
+./test/lint.py
+```
+
+[lint.py](test/lint.py) runs rustfmt and clippy on the Rust that build.sh compiled, and
+fails on any finding. It takes the same work directory as build.sh. clippy runs with its
+default lints and the stricter set that QEMU has for its own Rust. It needs Python 3.11
+and the clippy and rustfmt of the `rustc` that built QEMU; the Docker image has them.
+
 ## Boot your own guest
 
 After a host build, supply your own arm64 kernel and initramfs as `Image` and

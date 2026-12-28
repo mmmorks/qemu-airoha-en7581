@@ -1,23 +1,23 @@
 // Copyright (C) 2026 The qemu-airoha-en7581 authors
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The EN7581 switch's four GbE PHYs, MDIO 9 to 12, behind its ports 1 to 4, and
+//! The EN7581 switch's four `GbE` PHYs, MDIO 9 to 12, behind its ports 1 to 4, and
 //! the analog calibration block they share. Nothing here is QEMU's; gsw/lib.rs says
 //! what is modelled.
 //!
 //! The calibration block. One block, on MDIO 9, serves the four PHYs, as a driver
 //! uses it that walks the codes in software: the stock firmware does, mainline's
-//! AN7581 entry does not. A write of DA_CALIN_FLAG (1e.017c bit 0) on PHY 9
+//! AN7581 entry does not. A write of `DA_CALIN_FLAG` (1e.017c bit 0) on PHY 9
 //! starts a cycle, which completes at once here (the driver waits 20 to 100 us
-//! before it looks); DA_CAL_CLK (1e.017b bit 0) then reads 1 until the flag is
-//! written 0 again, and AD_CAL_COMP_OUT (1e.017a bit 8) holds the comparator's
+//! before it looks); `DA_CAL_CLK` (1e.017b bit 0) then reads 1 until the flag is
+//! written 0 again, and `AD_CAL_COMP_OUT` (1e.017a bit 8) holds the comparator's
 //! output, latched when the cycle started. Both read 0 otherwise and ignore
 //! writes. The flag on PHYs 10-12 is storage: their cycles never complete.
 //!
 //! Which calibration a cycle belongs to, and which pair, is read off the enables
 //! of the PHY whose ANA_CAL_RG0-2 (1e.00db-00dd) were written last: RG0's
-//! REXT_CALEN is the package's Rext; else one TXG_CALEN bit in RG2 is that
+//! `REXT_CALEN` is the package's Rext; else one `TXG_CALEN` bit in RG2 is that
 //! pair's Tx offset, with its DAC input (1e.017d + pair) at 0 V (low byte 0), or
-//! Tx amplitude (at 2 V); else RG0's ZCALEN_A or RG1's ZCALEN_B-D is that pair's
+//! Tx amplitude (at 2 V); else RG0's `ZCALEN_A` or RG1's ZCALEN_B-D is that pair's
 //! output impedance. Anything else compares 0. The code under calibration is PHY
 //! 9's 1e.00e0[5:0] for Rext and impedance (walked there whatever PHY is
 //! calibrated), the calibrated PHY's Tx offset field (1e.0172/0173) or 1000
@@ -42,9 +42,9 @@
 //! ```
 //!
 //! The amplitude walk's first cycle runs on the field's reset value, which picks
-//! its direction: CAL_AMP_RESET sends it down, as on the box.
+//! its direction: `CAL_AMP_RESET` sends it down, as on the box.
 //!
-//! GUESSES: CAL_AMP_RESET itself (any value at or above the trip points does the
+//! GUESSES: `CAL_AMP_RESET` itself (any value at or above the trip points does the
 //! same); PHYs 10 to 12's trip points, which are PHY 9's; a cycle completing at
 //! once, the comparator latched as it starts, and the flag's drop clearing the
 //! done bit.
@@ -119,7 +119,7 @@ const MII_ESTATUS: u8 = 0x0f;
 const ESTATUS_1000: u16 = 0x3000;
 const MII_PAGE: u8 = 0x1f;
 
-/// The analog calibration registers, on MDIO_MMD_VEND1
+/// The analog calibration registers, on `MDIO_MMD_VEND1`
 const MMD_VEND1: u8 = 0x1e;
 /// Pair A's 1000 Mbit/s amplitude: 15:10
 const CAL_TXVLD_DA_RG: u16 = 0x12;
@@ -134,7 +134,7 @@ const CAL_RG1: u16 = 0xdc;
 const CAL_ZCALEN_B: u16 = 1 << 12;
 const CAL_ZCALEN_C: u16 = 1 << 8;
 const CAL_ZCALEN_D: u16 = 1 << 4;
-/// TXG_CALEN, a bit a pair, A first
+/// `TXG_CALEN`, a bit a pair, A first
 const CAL_RG2: u16 = 0xdd;
 const CAL_TXG_CALEN: [u16; 4] = [1 << 12, 1 << 8, 1 << 4, 1 << 0];
 /// The Rext and impedance code: 5:0
@@ -289,7 +289,7 @@ impl Gphy {
     }
 
     fn field(&self, (addr, shift): (u16, u32)) -> u16 {
-        self.mmd.get(MMD_VEND1, addr) >> shift & CAL_CODE_MASK
+        (self.mmd.get(MMD_VEND1, addr) >> shift) & CAL_CODE_MASK
     }
 
     /// The calibration its enables select
@@ -325,9 +325,9 @@ impl Gphy {
 struct Cal {
     /// whose enables were written last
     phy: Option<usize>,
-    /// DA_CAL_CLK
+    /// `DA_CAL_CLK`
     done: bool,
-    /// AD_CAL_COMP_OUT, latched by the cycle
+    /// `AD_CAL_COMP_OUT`, latched by the cycle
     comp: bool,
     /// cycles completed since the PHYs' reset
     cycles: u32,
@@ -361,9 +361,9 @@ impl Phys {
             Some(Step::Rext) => code >= TRIP_REXT,
             Some(Step::Zcal(pair)) => code >= TRIP_ZCAL[pair],
             Some(Step::TxOfs(pair)) => {
-                let code = phy.field(CAL_OFS_FIELD[pair]);
+                let ofs = phy.field(CAL_OFS_FIELD[pair]);
                 // the table index of a sign-magnitude code
-                let index = if code < 0x20 { 31 - code } else { code };
+                let index = if ofs < 0x20 { 31 - ofs } else { ofs };
                 index < TRIP_TXOFS[pair]
             }
             Some(Step::TxAmp(pair)) => phy.field(CAL_AMP_FIELD[pair]) >= TRIP_TXAMP[pair],
@@ -452,7 +452,7 @@ impl Phys {
     }
 
     /// A clause 22 write; Err is what the guest did wrong. The link may have
-    /// moved (Gphy::link_moved)
+    /// moved (`Gphy::link_moved`)
     pub fn c22_write(&mut self, i: usize, r: u8, val: u16) -> Result<(), String> {
         let p = &mut self.phy[i];
 

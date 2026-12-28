@@ -15,14 +15,14 @@ const KEY_SELS: u32 = 6;
 /// The 10G MAC's key derivations (G.9807.1), each started by its bit of the start
 /// word: the master key, the AES-CMAC under the default PLOAM integrity key of
 /// the registration ID the MAC holds; the session key, under the master key of
-/// the serial number, the PON-TAG and "SessionK"; the OMCI and PLOAM integrity
+/// the serial number, the PON-TAG and "`SessionK`"; the OMCI and PLOAM integrity
 /// keys and the key encryption key, each under the session key of its label.
 pub fn derive<A: Aes>(s: &mut Pon, start: u32) {
-    if start & 1 << 0 != 0 {
+    if start & (1 << 0) != 0 {
         let key = cmac::<A>(&DEFAULT_IK, &s.reg_id());
         s.set_key(X_DERIVED_MSK, &key);
     }
-    if start & 1 << 1 != 0 {
+    if start & (1 << 1) != 0 {
         let mut m: Vec<u8> = [X_SN_HI, X_SN_LO, X_PON_TAG_HI, X_PON_TAG_LO]
             .iter()
             .flat_map(|&reg| s[reg].to_be_bytes())
@@ -56,7 +56,7 @@ fn dma_fault(w: &mut impl World, write: bool, addr: u64, len: usize) {
     s.dma_faults = s.dma_faults.wrapping_add(1);
 }
 
-/// airoha_pon_dma_faults()
+/// `airoha_pon_dma_faults()`
 pub fn dma_faults(s: &mut Pon, clear: bool) -> u32 {
     let n = s.dma_faults;
     if clear {
@@ -77,7 +77,7 @@ pub fn mic<W: World>(w: &mut W) {
         let s = w.state();
         let addr = |reg| dram + u64::from(s[reg] & MIC_ADDR_OFF);
         (
-            s[X_MIC_CFG] >> 16 & 7,
+            (s[X_MIC_CFG] >> 16) & 7,
             s[X_MIC_LEN],
             addr(X_MIC_MSG),
             addr(X_MIC_RESULT),

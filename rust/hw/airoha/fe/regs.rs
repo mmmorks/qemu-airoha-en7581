@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The qemu-airoha-en7581 authors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The frame engine's state and its registers: what a read and a write of each
-//! does, the interrupt lines, the GDMs' counters, and the IPsec engine's window.
+//! does, the interrupt lines, the GDMs' counters, and the `IPsec` engine's window.
 //! A register not named here is memory that reads back what was written.
 
 use std::collections::VecDeque;
@@ -20,7 +20,7 @@ pub const fn qdma_base(q: usize) -> usize {
     0x4000 + q * 0x2000
 }
 pub const REGS_SIZE: usize = 0x8000;
-/// The switch past them, as on the SoC
+/// The switch past them, as on the `SoC`
 pub const GSW_OFF: usize = 0x8000;
 const RST_OFF: usize = 0x10000;
 const RST_FE: u32 = 1 << 0;
@@ -107,7 +107,7 @@ pub const fn cdm_lro_en(q: usize) -> usize {
 pub const fn cdm_lro_limit(q: usize) -> usize {
     cdm_base(q) + 0x84
 }
-/// REG_IP_FRAG_FP: the fragment port, where the fragment hop sends a frame
+/// `REG_IP_FRAG_FP`: the fragment port, where the fragment hop sends a frame
 pub const IP_FRAG_FP: usize = 0x2010;
 
 /// The IFC's command register, and the end of its registers (airoha-ifc.h)
@@ -204,7 +204,7 @@ const fn int_enable(bank: usize, n: usize) -> usize {
     const BASE: [usize; NUM_INT] = [0x0028, 0x002c, 0x0740, 0x0744, 0x0750];
     BASE[n] + if n < 2 { bank << 3 } else { bank << 5 }
 }
-/// INT_STATUS word 0: TX IRQ queue 0 has entries / is full
+/// `INT_STATUS` word 0: TX IRQ queue 0 has entries / is full
 pub const INT0_IRQ0: u32 = 1 << 0;
 pub const INT0_IRQ0_FULL: u32 = 1 << 1;
 
@@ -224,8 +224,8 @@ pub type Entry = [u32; FOE_ENTRY_WORDS];
 
 pub fn entry_bytes(words: &Entry) -> [u8; FOE_ENTRY_SIZE] {
     let mut b = [0; FOE_ENTRY_SIZE];
-    for (b, w) in b.chunks_exact_mut(4).zip(words) {
-        b.copy_from_slice(&w.to_le_bytes());
+    for (octets, w) in b.chunks_exact_mut(4).zip(words) {
+        octets.copy_from_slice(&w.to_le_bytes());
     }
     b
 }
@@ -292,11 +292,11 @@ pub struct Fe {
     pub chn_held: bool,
 
     /// per QDMA, the WRR weights by channel and queue, and each trTCM block's
-    /// parameters by TRTCM_CFG_PARAM bits 29:16 (type, group, index, rate)
+    /// parameters by `TRTCM_CFG_PARAM` bits 29:16 (type, group, index, rate)
     pub wrr: [[[u16; 8]; 32]; 2],
     trtcm: Vec<u32>,
     /// op 0x2a: per QDMA and trTCM block, the parameter commands written to
-    /// TRTCM_CFG_PARAM since boot, reads and writes (a count, no behaviour)
+    /// `TRTCM_CFG_PARAM` since boot, reads and writes (a count, no behaviour)
     pub trtcm_cmds: [[[u32; 2]; TRTCM_BLOCKS]; 2],
     /// per QDMA, its ingress meters' buckets by group and index
     pub ing_meter: [[[Bucket; 128]; 3]; 2],
@@ -391,7 +391,7 @@ impl Fe {
         self.buf = buf;
     }
 
-    /// The buffer past the wire header: MAX_FRAME octets
+    /// The buffer past the wire header: `MAX_FRAME` octets
     pub fn out(&mut self) -> &mut [u8] {
         if self.buf.is_empty() {
             self.buf = vec![0; BUF_LEN];
@@ -448,11 +448,11 @@ impl Fe {
     }
 
     /// Whether TX IRQ queue 0 of QDMA `q` interrupts with what it holds. On the box
-    /// a threshold (TX_IRQ_CFG bits 27:16) of 32 does not hold completions back for
+    /// a threshold (`TX_IRQ_CFG` bits 27:16) of 32 does not hold completions back for
     /// good (measured), so here every completion interrupts whatever the
     /// threshold, unless an extension says that it waits.
     pub fn tx_irq_due(&self, q: usize) -> bool {
-        let thr = self.qdma(q, Q_TX_IRQ_CFG) >> 16 & 0xfff;
+        let thr = (self.qdma(q, Q_TX_IRQ_CFG) >> 16) & 0xfff;
         let len = self.q[q].irq_len;
         len != 0 && (len >= thr || !c::tx_irq_waits(self, q))
     }
@@ -524,10 +524,10 @@ impl Fe {
         }
     }
 
-    /// An UPDMEM_CTRL request of PPE `ppe`: store or load a word of its update
+    /// An `UPDMEM_CTRL` request of PPE `ppe`: store or load a word of its update
     /// memory.
     fn updmem_req(&mut self, ppe: usize, val: u32) {
-        let (line, word, sel) = (val >> 8 & 0xf, val >> 4 & 0xf, val >> 2 & 3);
+        let (line, word, sel) = ((val >> 8) & 0xf, (val >> 4) & 0xf, (val >> 2) & 3);
         let w = &mut self.updmem[ppe][sel as usize][line as usize][word as usize];
         let data = &mut self.regs[PPE_UPDMEM_DATA[ppe] / 4];
         if val & UPDMEM_WR != 0 {
@@ -552,7 +552,7 @@ impl Fe {
         }
         self.soe_regs[off / 4] = val;
         if off == SOE_SA_CTRL && val & SOE_SA_CTRL_WR != 0 {
-            let sa = (val >> 8 & 0xff) as usize;
+            let sa = ((val >> 8) & 0xff) as usize;
             if sa < SOE_NUM_SA {
                 let win = SOE_SA_WIN / 4..SOE_SA_WIN / 4 + SOE_SA_WIN_WORDS;
                 self.soe_sa[sa].copy_from_slice(&self.soe_regs[win]);
@@ -626,9 +626,9 @@ pub fn foe_write(w: &mut impl World, idx: usize, words: &Entry) -> bool {
     true
 }
 
-/// A PPE_RAM_CTRL request of PPE `ppe`: store or load an SRAM entry.
+/// A `PPE_RAM_CTRL` request of PPE `ppe`: store or load an SRAM entry.
 fn ppe_ram_req(w: &mut impl World, ppe: usize, val: u32) {
-    let idx = (val >> 8 & 0xffff) as usize;
+    let idx = ((val >> 8) & 0xffff) as usize;
     let ent = ppe_ram_entry(ppe) / 4;
     let ent = ent..ent + FOE_ENTRY_WORDS;
     if idx / FOE_SRAM_PER_PPE != ppe {
@@ -664,7 +664,7 @@ pub fn read(w: &mut impl World, off: usize) -> u32 {
     let s = w.state();
     match off - qdma_base(q) {
         Q_GLOBAL_CFG => s.fe(off) & !(GLOBAL_RX_BUSY | GLOBAL_TX_BUSY),
-        Q_IRQ_STATUS => s.q[q].irq_len << 16 | s.q[q].irq_head,
+        Q_IRQ_STATUS => (s.q[q].irq_len << 16) | s.q[q].irq_head,
         _ => s.fe(off),
     }
 }
@@ -729,7 +729,7 @@ pub fn write_fe(w: &mut impl World, off: usize, mut val: u32) {
             val |= RAM_CTRL_ACK;
         }
         GDM2_CHN_RLS if val & CHN_RLS_START != 0 => {
-            let ch = val >> 4 & 0x1f;
+            let ch = (val >> 4) & 0x1f;
             // held (op 0x1b): the release never finishes
             if !w.state().chn_held {
                 val |= CHN_RLS_DONE;
@@ -799,7 +799,7 @@ pub fn write_qdma(w: &mut impl World, q: usize, qoff: usize, mut val: u32) {
             // a command: a write stores the weight of a channel's queue, a read
             // loads it into the value field
             let weight =
-                &mut w.state().wrr[q][(val >> 19 & 0x1f) as usize][(val >> 16 & 7) as usize];
+                &mut w.state().wrr[q][((val >> 19) & 0x1f) as usize][((val >> 16) & 7) as usize];
             if val & TWRR_RW_CMD != 0 {
                 *weight = (val & TWRR_VALUE) as u16;
             } else {

@@ -7,38 +7,38 @@
 //! From what the stock firmware writes, watched in a VM, and words read on the
 //! hardware. The place of every field below, the commands and the read-back of a
 //! key are facts from there. What a field means is OUR READING, but for the
-//! EtherType, the IPv4 addresses and protocol, IPv6's next header, the ports,
+//! `EtherType`, the IPv4 addresses and protocol, IPv6's next header, the ports,
 //! the view and the receive ring, which were seen. Mainline names only the
 //! enables.
 //!
 //! Modelled:
 //!  - the commands: write and read a rule's key and action, read and clear a
 //!    counter
-//!  - the tests of a frame's headers that frame_words() fills in
+//!  - the tests of a frame's headers that `frame_words()` fills in
 //!  - to the CPU on a ring, to a CPU port or the drop port, and count
 //!
-//! Not modelled: what KEY_UNKNOWN and ACT_UNKNOWN list, a MAC address that is
+//! Not modelled: what `KEY_UNKNOWN` and `ACT_UNKNOWN` list, a MAC address that is
 //! not all ones or all zeros, the frame engine's other ports as a target, the
 //! CPU and a port at once, bit 29 of action part 2, and the older rule format
 //! behind the same registers. A rule that is on and needs one of them is
 //! refused, with its name in the log (-d unimp): a frame it could have taken,
 //! one that passes every test of the rule the model can make, is
-//! AIROHA_FE_EXT_UNMODELED. A command never seen is logged and never reads done.
+//! `AIROHA_FE_EXT_UNMODELED`. A command never seen is logged and never reads done.
 //!
 //! THE MODEL'S ASSUMPTIONS, where nothing says what the hardware does:
 //!  - the lowest index that matches wins, and no other rule sees the frame
 //!  - a rule that matches and neither sends nor drops the frame lets it go on,
 //!    to the VIP table and the PPE
 //!  - a rule with an action and an all-zero mask matches every frame
-//!  - a rule applies to every ingress port that IFC_PORT_EN has on
+//!  - a rule applies to every ingress port that `IFC_PORT_EN` has on
 //!  - a field of a header that the frame lacks reads 0
 //!  - the bit that says the transport protocol is there is 1 for a later
 //!    fragment too, which has no transport header
 //!  - the flow view's same-address bit is IPv4's, and 0 for an IPv6 frame
 //!  - of a tunnelled frame the outermost headers are compared
-//!  - the tables are all 0 at power-on (AirohaIfc::reset() has the rest)
+//!  - the tables are all 0 at power-on (`AirohaIfc::reset()` has the rest)
 //!
-//! The C side is airoha-ifc.h, and AirohaFeParsed in airoha-fe.h. Their
+//! The C side is airoha-ifc.h, and `AirohaFeParsed` in airoha-fe.h. Their
 //! structures and functions are written out again in `c` below, by hand: a change
 //! to one is a change to both. All that is unsafe is there and in the exported
 //! functions at the end.
@@ -80,15 +80,15 @@ const BANK_ACTION: u32 = 2;
 const BANK_COUNTER: u32 = 3;
 
 fn cmd_bank(cmd: u32) -> u32 {
-    cmd >> 4 & 3
+    (cmd >> 4) & 3
 }
 
 fn cmd_part(cmd: u32) -> usize {
-    (cmd >> 8 & 0xf) as usize
+    ((cmd >> 8) & 0xf) as usize
 }
 
 fn cmd_index(cmd: u32) -> usize {
-    (cmd >> 16 & 0xff) as usize
+    ((cmd >> 16) & 0xff) as usize
 }
 
 /// The older format: 32 entries, d1's bit that says one is in use
@@ -113,7 +113,7 @@ const KEY_SRC_MAC32: usize = 1;
 const KEY_MAC16: usize = 2;
 
 fn key_view(key: &KeyWords) -> usize {
-    (key[KEY_LAST] >> 6 & 3) as usize
+    ((key[KEY_LAST] >> 6) & 3) as usize
 }
 
 /// Action part 1, data word 1
@@ -129,7 +129,7 @@ fn act2_on(word: u32) -> u32 {
 }
 
 fn act2_counter(word: u32) -> usize {
-    (word >> 16 & 0x1f) as usize
+    ((word >> 16) & 0x1f) as usize
 }
 
 // Mainline's FE_PSE_PORT numbers
@@ -217,7 +217,7 @@ static ACT_UNKNOWN: [Unknown; 19] = [
     unknown(2, 0, 0x01e0_ff80, "action part 2 bits 24:21 and 15:7"),
 ];
 
-/// What the rules do with a frame (airoha-fe.h, AIROHA_FE_EXT_*)
+/// What the rules do with a frame (airoha-fe.h, `AIROHA_FE_EXT_*`)
 #[derive(Clone, Copy)]
 enum Outcome {
     /// it goes on, to the VIP table and the PPE
@@ -235,7 +235,7 @@ struct Target {
 
 impl AirohaIfcRule {
     /// Whether the model can compare the MAC address with 32 bits in key part
-    /// `part` and 16 at `shift` of KEY_MAC16. Which octets sit where is not known,
+    /// `part` and 16 at `shift` of `KEY_MAC16`. Which octets sit where is not known,
     /// so only when it does not matter: all 48 bits compared, and all the same.
     fn mac_known(&self, part: usize, shift: u32) -> bool {
         let mac = |words: &KeyWords| (words[part], (words[KEY_MAC16] >> shift) as u16);
@@ -260,8 +260,10 @@ impl AirohaIfcRule {
         }
         if self.mask[KEY_LAST] & KEY_VIEW_BITS != KEY_VIEW_BITS || view >= VIEWS {
             // what the other parts hold is not known
-            let why = "a view, or a mask of the view, never seen";
-            return ([0; KEY_PARTS], Some(why));
+            return (
+                [0; KEY_PARTS],
+                Some("a view, or a mask of the view, never seen"),
+            );
         }
         test[KEY_LAST] &= !KEY_VIEW_BITS;
         for u in KEY_UNKNOWN.iter().filter(|u| u.group == view) {
@@ -285,12 +287,12 @@ impl AirohaIfcRule {
 
     /// The PSE port that the rule sends a frame to, when it names one
     fn egress(&self) -> Option<u32> {
-        (self.act[1][1] & ACT1_USE_EGRESS != 0).then_some(self.act[0][0] >> 8 & 0xf)
+        (self.act[1][1] & ACT1_USE_EGRESS != 0).then_some((self.act[0][0] >> 8) & 0xf)
     }
 
     /// The receive ring
     fn ring(&self) -> i32 {
-        (self.act[1][2] >> 10 & 0x1f) as i32
+        ((self.act[1][2] >> 10) & 0x1f) as i32
     }
 
     /// What the action needs that the model lacks. `old_action`: its part 0 was
@@ -337,11 +339,11 @@ impl AirohaIfc {
         let (test, why) = r.key_tests();
         (
             test,
-            why.or_else(|| r.act_unknown(self.old_actions >> n & 1 != 0)),
+            why.or_else(|| r.act_unknown((self.old_actions >> n) & 1 != 0)),
         )
     }
 
-    /// Carry out `cmd`, whose CMD_GO is set, on the data words `d`, or say why
+    /// Carry out `cmd`, whose `CMD_GO` is set, on the data words `d`, or say why
     /// the model does not
     fn command(&mut self, d: &mut Data, cmd: u32) -> Result<(), &'static str> {
         let (bank, part, n) = (cmd_bank(cmd), cmd_part(cmd), cmd_index(cmd));
@@ -394,7 +396,7 @@ impl AirohaIfc {
                 }
                 let words = ACT_WORDS[part];
                 if !put {
-                    if part == 0 && self.old_actions >> n & 1 != 0 {
+                    if part == 0 && (self.old_actions >> n) & 1 != 0 {
                         return Err("a read of an action in the older format");
                     }
                     // MEASURED for part 0: as written. THE MODEL'S ASSUMPTION: data
@@ -481,7 +483,7 @@ impl AirohaIfc {
     }
 
     /// The table's part of a reset of the frame engine, which also clears the
-    /// address pairs and the command word (airoha_ifc_reset()).
+    /// address pairs and the command word (`airoha_ifc_reset()`).
     ///
     /// MEASURED once, on Linux started by kexec from the stock software: its
     /// driver had reset the frame engine, and the keys and masks were still there,
@@ -604,7 +606,7 @@ fn frame_words(pairs: &Pairs, f: &[u8], p: &AirohaFeParsed) -> [KeyWords; VIEWS]
     }
     // THE MODEL'S ASSUMPTION: the EtherType is the one past the VLAN tags, or the
     // length of an 802.3 frame, and a PPPoE frame is one of a session
-    mac[5] = u32::from(p.pppoe_sid) << 16 | u32::from(p.etype);
+    mac[5] = (u32::from(p.pppoe_sid) << 16) | u32::from(p.etype);
     for i in 0..ntags {
         // VLAN id, then the TCI's top four bits; the outer tag, or the only one, on
         // top
@@ -626,29 +628,29 @@ fn frame_words(pairs: &Pairs, f: &[u8], p: &AirohaFeParsed) -> [KeyWords; VIEWS]
         flow[2] = p.dip4;
         flow[3] = p.sip4;
         // 16:14 and 13:11: the address pairs, pair 0 lowest
-        flow[7] |= in_pairs(pairs, p.dip4) << 14 | in_pairs(pairs, p.sip4) << 11;
-        flow[8] |= when(p.sip4 == p.dip4, 1 << 5) | 1 << 1;
+        flow[7] |= (in_pairs(pairs, p.dip4) << 14) | (in_pairs(pairs, p.sip4) << 11);
+        flow[8] |= when(p.sip4 == p.dip4, 1 << 5) | (1 << 1);
     }
     if v6 {
-        flow[1] = u32::from(p.ip_proto) << 24 | u32::from(p.tclass) << 16;
+        flow[1] = (u32::from(p.ip_proto) << 24) | (u32::from(p.tclass) << 16);
         flow[5] = p.flow_label << 8;
         flow[8] |= 1 << 0;
         addr6[8] = when(p.sip6 == p.dip6, 1 << 5);
     }
     if p.ipv != 0 {
-        flow[7] |= 1 << 8 | u32::from(p.l4_proto);
+        flow[7] |= (1 << 8) | u32::from(p.l4_proto);
     }
     if p.ports {
-        flow[6] = u32::from(p.sport) << 16 | u32::from(p.dport);
+        flow[6] = (u32::from(p.sport) << 16) | u32::from(p.dport);
         // 25:17, FIN lowest
-        flow[7] |= u32::from(p.tcp_flags) << 17 | 1 << 9;
+        flow[7] |= (u32::from(p.tcp_flags) << 17) | (1 << 9);
         flow[7] |= when(is_rtsp(f, p), 1 << 10);
         flow[8] |= when(p.sport == p.dport, 1 << 4);
     }
     words
 }
 
-/// airoha-ifc.h, and AirohaFeParsed of airoha-fe.h
+/// airoha-ifc.h, and `AirohaFeParsed` of airoha-fe.h
 mod c {
     use super::{ACT_PARTS, COUNTERS, KEY_PARTS, RULES};
     use std::ffi::{c_char, c_int};

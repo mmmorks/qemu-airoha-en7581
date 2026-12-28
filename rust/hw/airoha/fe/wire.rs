@@ -66,11 +66,11 @@ pub mod rx_why {
     pub const NO_DESC: u8 = 3;
     pub const TOO_LONG: u8 = 4;
     pub const UNMODELED: u8 = 7;
-    /// GDM2: the PON MAC lost it (airoha_pon_gem_rx)
+    /// GDM2: the PON MAC lost it (`airoha_pon_gem_rx`)
     pub const PON_LINE: u8 = 8;
     pub const PON_PORT: u8 = 9;
     /// GDM1 or GDM2 dropped it as longer than its long length, or it came from the
-    /// fibre and is longer than any frame (MAX_FRAME)
+    /// fibre and is longer than any frame (`MAX_FRAME`)
     pub const LONG: u8 = 10;
     /// GDM2: the 10G MAC holds no valid key for its key index
     pub const PON_KEY: u8 = 11;
@@ -142,12 +142,12 @@ pub fn receive(w: &mut impl World, buf: &[u8]) {
     let mut msg = h.msg;
 
     // the reply: its message is `msg`, but for the few with another one
-    let hdr = |q, ring, flags, msg| WireHdr {
+    let hdr = |to_q, to_ring, flags, reply| WireHdr {
         op: h.op | op::REPLY,
-        q,
-        ring,
+        q: to_q,
+        ring: to_ring,
         flags,
-        msg,
+        msg: reply,
     };
     // whether the request was a good one
     let mut ok = true;
@@ -347,8 +347,8 @@ pub fn receive(w: &mut impl World, buf: &[u8]) {
                 let (posted, min, max) = ring_posted(w, q, ring);
                 let s = w.state();
                 let state = s.qdma(q, q_rx_ring(ring) + RING_SCATTER) & 1
-                    | u32::from(has_lro(&s, q, ring)) << 1
-                    | s.lro_viol.min(0xff_ffff) << 8;
+                    | (u32::from(has_lro(&s, q, ring)) << 1)
+                    | (s.lro_viol.min(0xff_ffff) << 8);
                 msg = [posted, min, max, state];
             }
         }
@@ -387,7 +387,7 @@ pub fn receive(w: &mut impl World, buf: &[u8]) {
                 std::mem::take(&mut s.dma_faults),
                 first.addr as u32,
                 (first.addr >> 32) as u32,
-                first.len.min(0x7fff_ffff) as u32 | u32::from(first.write) << 31,
+                first.len.min(0x7fff_ffff) as u32 | (u32::from(first.write) << 31),
             ];
         }
         // a switch GbE PHY's MMD register (gsw/lib.rs): the PHY at MDIO flags,

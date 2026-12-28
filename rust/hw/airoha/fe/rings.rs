@@ -163,12 +163,12 @@ pub fn tx_ring(w: &mut impl World, q: usize, ring: usize) {
             w.log(Log::GuestError, &format!("airoha-fe: {len}-byte TX frame"));
         }
 
-        for idx in descs {
-            let d = desc_addr(base, idx) + DESC_CTRL;
+        for desc in descs {
+            let d = desc_addr(base, desc) + DESC_CTRL;
             let ctrl = rd32(w, d, WHO);
             wr32(w, d, ctrl | CTRL_DONE, WHO);
-            tx_irq_push(w, q, ring, idx);
-            w.state().q[q].tx_last[ring] = idx + 1;
+            tx_irq_push(w, q, ring, desc);
+            w.state().q[q].tx_last[ring] = desc + 1;
         }
     }
 
@@ -274,7 +274,7 @@ pub fn ring_posted(w: &mut impl World, q: usize, ring: usize) -> (u32, u32, u32)
 
 /// Look for enabled LRO queues of QDMA `q` whose ring (`only`: just that ring)
 /// cannot take their aggregates (`frame::lro_misfit()`), and count them, for
-/// op 0x22. Called as CDM_LRO_EN is written, and as such a ring's CPU index is, so
+/// op 0x22. Called as `CDM_LRO_EN` is written, and as such a ring's CPU index is, so
 /// a ring the driver enables LRO on before its buffers fit is caught whatever it
 /// does to the ring afterwards.
 pub fn lro_check(w: &mut impl World, q: usize, only: Option<usize>) {
@@ -352,7 +352,7 @@ pub fn tx_late(w: &mut impl World, q: usize, arm: bool, mut msg: [u32; 4]) -> Tx
     let first = w.state().q[q].late_first;
     (
         now.irq_len.min(0xff) as u8,
-        pending as u8 | u8::from(first) << 1,
+        pending as u8 | (u8::from(first) << 1),
         [1, was.late_word, was.late_found, there],
     )
 }

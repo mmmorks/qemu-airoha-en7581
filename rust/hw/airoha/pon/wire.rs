@@ -29,8 +29,8 @@ const OP_REPLY: u8 = 0x80;
 
 const GRANT_RANGING: u8 = 1;
 const GRANT_DATA: u8 = 2;
-/// OP_DOWN_PLOAM's flag: hold the GPON PLOAM until the activation state written
-/// next is msg[0] (pon/ploam.rs's hold())
+/// `OP_DOWN_PLOAM`'s flag: hold the GPON PLOAM until the activation state written
+/// next is msg[0] (pon/ploam.rs's `hold()`)
 const DOWN_AT: u8 = 1 << 0;
 
 /// Send the OLT a frame, from the model's address to every station

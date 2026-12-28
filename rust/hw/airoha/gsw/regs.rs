@@ -7,9 +7,9 @@
 use crate::phy::{self, Phys};
 use crate::rtl8261n::{self, Xphy};
 
-/// The window's octets (AIROHA_GSW_SIZE)
+/// The window's octets (`AIROHA_GSW_SIZE`)
 pub const SIZE: usize = 0x8000;
-/// AIROHA_GSW_NUM_PORTS, and the CPU port, on GDM1 (AIROHA_GSW_CPU_PORT)
+/// `AIROHA_GSW_NUM_PORTS`, and the CPU port, on GDM1 (`AIROHA_GSW_CPU_PORT`)
 pub const NUM_PORTS: usize = 7;
 const CPU_PORT: usize = 6;
 
@@ -98,14 +98,14 @@ const MIB_RX: Mib = Mib {
     bytes: 0xa8,
 };
 
-/// What a PHY_IAC command does
+/// What a `PHY_IAC` command does
 enum Cycle {
     Address,
     Write,
     Read,
 }
 
-/// Why a frame arriving on a port does not reach the CPU port: AIROHA_GSW_RX_
+/// Why a frame arriving on a port does not reach the CPU port: `AIROHA_GSW_RX_*`
 /// in airoha-gsw.h
 #[derive(Clone, Copy)]
 pub enum NotRx {
@@ -189,21 +189,21 @@ impl Switch {
     /// Latch the port's link-change bit when PHY `i`'s link moved since the last
     fn link_changed(&mut self, i: usize) {
         if self.phys.phy[i].link_moved() {
-            self.set(SYS_INT_STS, self.reg(SYS_INT_STS) | 1 << (i + 1));
+            self.set(SYS_INT_STS, self.reg(SYS_INT_STS) | (1 << (i + 1)));
             self.update_irq();
         }
     }
 
-    /// A PHY_IAC command: the register's value once it is done
+    /// A `PHY_IAC` command: the register's value once it is done
     fn iac(&mut self, val: u32) -> u32 {
-        let r = (val >> 25 & 0x1f) as u8;
-        let addr = val >> 20 & 0x1f;
-        let cycle = match val >> 18 & 3 {
+        let r = ((val >> 25) & 0x1f) as u8;
+        let addr = (val >> 20) & 0x1f;
+        let cycle = match (val >> 18) & 3 {
             0 => Cycle::Address,
             1 => Cycle::Write,
             _ => Cycle::Read,
         };
-        let c22 = val >> 16 & 3 == IAC_ST_CL22;
+        let c22 = (val >> 16) & 3 == IAC_ST_CL22;
         let data = val as u16;
 
         let answer = match (addr, &mut self.xphy) {
@@ -309,7 +309,7 @@ impl Switch {
     fn vtcr(&mut self, val: u32) -> u32 {
         let vid = (val & VTCR_VID) as usize;
 
-        match val >> 12 & 0xf {
+        match (val >> 12) & 0xf {
             VTCR_RD_VID => {
                 let [w1, w2] = self.vlan[vid];
                 self.set(VAWD1, w1);
@@ -391,7 +391,7 @@ impl Switch {
         self.add(mib(port) + kind, 1);
 
         let lo = mib(port) + dir.bytes;
-        let bytes = u64::from(self.reg(lo + 4)) << 32 | u64::from(self.reg(lo));
+        let bytes = (u64::from(self.reg(lo + 4)) << 32) | u64::from(self.reg(lo));
         let bytes = bytes.wrapping_add(frame.len() as u64);
         self.set(lo, bytes as u32);
         self.set(lo + 4, (bytes >> 32) as u32);
@@ -405,7 +405,7 @@ impl Switch {
             && (port == CPU_PORT || phy_of(port).is_some_and(|i| self.phys.phy[i].speed() != 0))
     }
 
-    /// airoha_gsw_tx()
+    /// `airoha_gsw_tx()`
     pub fn tx(&mut self, sp_tag: u32, frame: &[u8]) -> u8 {
         if !self.port_up(CPU_PORT, PMCR_MAC_RX_EN) {
             return 0;
@@ -416,7 +416,7 @@ impl Switch {
         }
         let mut ports = 0;
         for port in 0..NUM_PORTS {
-            if sp_tag & TAG_PORTS & 1 << port != 0 && self.port_up(port, PMCR_MAC_TX_EN) {
+            if sp_tag & TAG_PORTS & (1 << port) != 0 && self.port_up(port, PMCR_MAC_TX_EN) {
                 ports |= 1 << port;
                 self.count(port, &MIB_TX, frame);
             }
@@ -424,7 +424,7 @@ impl Switch {
         ports
     }
 
-    /// airoha_gsw_rx(): whether the switch adds its special tag
+    /// `airoha_gsw_rx()`: whether the switch adds its special tag
     pub fn rx(&mut self, port: i32, frame: &[u8]) -> Result<bool, NotRx> {
         let port = usize::try_from(port)
             .ok()
@@ -432,7 +432,7 @@ impl Switch {
             .ok_or(NotRx::Down)?;
 
         self.count(port, &MIB_RX, frame);
-        if self.reg(pcr(port)) >> PCR_MATRIX_SHIFT & 1 << CPU_PORT == 0
+        if (self.reg(pcr(port)) >> PCR_MATRIX_SHIFT) & (1 << CPU_PORT) == 0
             || !self.port_up(CPU_PORT, PMCR_MAC_TX_EN)
         {
             return Err(NotRx::NotCpu);
@@ -441,7 +441,7 @@ impl Switch {
         Ok(self.reg(CPORT_SPTAG_CFG) & SW2FE_STAG_EN != 0)
     }
 
-    /// airoha_gsw_link()
+    /// `airoha_gsw_link()`
     pub fn link(&mut self, port: i32, speed: u32) -> Option<[u32; 4]> {
         let port = u32::try_from(port).ok()?;
 
@@ -460,7 +460,7 @@ impl Switch {
         ])
     }
 
-    /// airoha_gsw_phy_mmd(): the register, and the cycles or the resets
+    /// `airoha_gsw_phy_mmd()`: the register, and the cycles or the resets
     pub fn phy_mmd(&self, addr: i32, devad: i32, reg: u32) -> Option<[u32; 2]> {
         let addr = u32::try_from(addr).ok()?;
         let devad = u8::try_from(devad).ok().filter(|&d| d < 32)?;

@@ -10,10 +10,10 @@ use super::crypto::{Aes, Block};
 use super::gem::{self, Gated, FRAMING_LEN};
 use super::regs::World;
 
-/// AIROHA_EN7572_WIRE_MAX in airoha-i2c.h
+/// `AIROHA_EN7572_WIRE_MAX` in airoha-i2c.h
 const LASER_WIRE_MAX: usize = 1024;
 
-/// QEMU's AES_KEY
+/// QEMU's `AES_KEY`
 #[repr(C)]
 pub struct AesKey {
     rd_key: [u32; 4 * (14 + 1)],
@@ -44,14 +44,18 @@ impl Aes for AesKey {
             rounds: 0,
         };
         // SAFETY: it reads the key's 128 bits and writes the AES_KEY
-        unsafe { QEMU_AES_set_encrypt_key(key.as_ptr(), 128, &mut aes) };
+        unsafe {
+            QEMU_AES_set_encrypt_key(key.as_ptr(), 128, &mut aes);
+        }
         aes
     }
 
     fn encrypt(&self, block: Block) -> Block {
         let mut to = [0; 16];
         // SAFETY: it reads a block and the key, and writes a block
-        unsafe { QEMU_AES_encrypt(block.as_ptr(), to.as_mut_ptr(), self) };
+        unsafe {
+            QEMU_AES_encrypt(block.as_ptr(), to.as_mut_ptr(), self);
+        }
         to
     }
 }
@@ -66,12 +70,16 @@ pub fn lines() -> Option<u64> {
 /// Calls the lines' watchers, the PON model's too, if it changes one
 pub fn drive_lines(mask: u64, levels: u64) {
     // SAFETY: it takes any levels
-    unsafe { airoha_gpio_drive(mask, levels) };
+    unsafe {
+        airoha_gpio_drive(mask, levels);
+    }
 }
 
 pub fn laser_light(light: bool) {
     // SAFETY: it keeps the value, and calls nothing
-    unsafe { airoha_en7572_light(light) };
+    unsafe {
+        airoha_en7572_light(light);
+    }
 }
 
 pub fn laser_wire(sub: u8, space: u8, msg: &mut [u32; 4]) -> (bool, Vec<u8>) {
@@ -85,11 +93,11 @@ pub fn laser_wire(sub: u8, space: u8, msg: &mut [u32; 4]) -> (bool, Vec<u8>) {
     (ok, data)
 }
 
-/// airoha_pon_gem_rx(), `w` None with no PON model on the machine
+/// `airoha_pon_gem_rx()`, `w` None with no PON model on the machine
 ///
 /// # Safety
 /// `frame`, `len` and `oam` are writable and nobody else's meanwhile. `*frame` is
-/// `*len` octets, at least FRAMING_LEN when it is `framed`, and `buf` has room for
+/// `*len` octets, at least `FRAMING_LEN` when it is `framed`, and `buf` has room for
 /// as many, without the framing, elsewhere, which need not be set.
 pub unsafe fn gem_rx<W: World>(
     w: Option<&mut W>,
@@ -122,7 +130,9 @@ pub unsafe fn gem_rx<W: World>(
     } = gem::rx(w, port, framing, n);
     if let Some(omcc) = omcc {
         // SAFETY: the caller's
-        unsafe { *oam = omcc };
+        unsafe {
+            *oam = omcc;
+        }
     }
     if let Some(why) = lost {
         return why as c_int;
@@ -140,7 +150,7 @@ pub unsafe fn gem_rx<W: World>(
     0
 }
 
-/// airoha_pon_gem_tx(), `w` None with no PON model on the machine
+/// `airoha_pon_gem_tx()`, `w` None with no PON model on the machine
 ///
 /// # Safety
 /// `len` is writable and nobody else's meanwhile, nor is `frame`, whose first

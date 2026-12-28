@@ -115,22 +115,22 @@ pub fn tx_queue(msg0: u32) -> u32 {
 }
 
 pub fn tx_chan(msg0: u32) -> u32 {
-    msg0 >> 3 & 0x1f
+    (msg0 >> 3) & 0x1f
 }
 
 /// The special tag: the switch's (GDM1), the GEM port (GDM2)
 pub fn tx_sp_tag(msg0: u32) -> u32 {
-    msg0 >> 14 & 0xffff
+    (msg0 >> 14) & 0xffff
 }
 
 pub fn tx_fport(msg1: u32) -> u32 {
-    msg1 >> 20 & 0xf
+    (msg1 >> 20) & 0xf
 }
 
 /// The message of a frame a PPE forwards: the egress `fport` with its tag,
 /// channel, queue and NBQ, and the bound entry `index`
 pub fn tx_msg(tag: u32, chan: u32, qid: u32, fport: u32, index: u32, nbq: u32) -> [u32; 4] {
-    [tag << 14 | chan << 3 | qid, fport << 20, index, nbq]
+    [(tag << 14) | (chan << 3) | qid, fport << 20, index, nbq]
 }
 
 /// ... and of one to the SOE, which the guest plays: the SA index where the
@@ -141,7 +141,7 @@ pub fn soe_msg(sa: u32, index: u32, tag: u32, pse_port: u32) -> [u32; 4] {
         (sa & 0x3f) << 24,
         PSE_PORT_SOE << 20,
         index,
-        tag << 16 | pse_port,
+        (tag << 16) | pse_port,
     ]
 }
 
@@ -152,14 +152,14 @@ pub fn counts_tx(cntr_cfg: u32, msg0: u32) -> bool {
     const ALL_CHAN: u32 = 1 << 30;
     const ALL_QUEUE: u32 = 1 << 29;
     cntr_cfg & EN != 0
-        && cntr_cfg >> 24 & 0xf == 0
+        && (cntr_cfg >> 24) & 0xf == 0
         && (cntr_cfg & ALL_CHAN != 0 || tx_chan(cntr_cfg) == tx_chan(msg0))
         && (cntr_cfg & ALL_QUEUE != 0 || tx_queue(cntr_cfg) == tx_queue(msg0))
 }
 
 /// A 64-bit total the driver reads as a low and a high word, `n` later
 pub fn add64((lo, hi): (u32, u32), n: u64) -> (u32, u32) {
-    let v = (u64::from(hi) << 32 | u64::from(lo)).wrapping_add(n);
+    let v = ((u64::from(hi) << 32) | u64::from(lo)).wrapping_add(n);
     (v as u32, (v >> 32) as u32)
 }
 
@@ -167,7 +167,7 @@ pub fn add64((lo, hi): (u32, u32), n: u64) -> (u32, u32) {
 /// hardware sets bit 31 of every completion word, so a completion for ring 0
 /// descriptor 255 never reads as the driver's 0xff empty-slot value
 pub fn tx_irq_word(ring: u32, idx: u32) -> u32 {
-    1 << 31 | ring << 16 | idx & 0xffff
+    (1 << 31) | (ring << 16) | idx & 0xffff
 }
 
 // ---- segmentation ----
@@ -251,7 +251,7 @@ pub fn sent_lengths(msg0: u32, f: &[u8]) -> impl Iterator<Item = usize> {
 
 // ---- checksums ----
 
-/// The Internet checksum of `b`, as net_raw_checksum()
+/// The Internet checksum of `b`, as `net_raw_checksum()`
 pub fn raw_checksum(b: &[u8]) -> u16 {
     !fold(sum16(b))
 }
@@ -260,7 +260,7 @@ pub fn raw_checksum(b: &[u8]) -> u16 {
 /// up to 128 KiB
 fn sum16(b: &[u8]) -> u32 {
     b.chunks(2)
-        .map(|w| u32::from(w[0]) << 8 | w.get(1).map_or(0, |&lo| u32::from(lo)))
+        .map(|w| (u32::from(w[0]) << 8) | w.get(1).map_or(0, |&lo| u32::from(lo)))
         .sum()
 }
 
@@ -272,7 +272,7 @@ fn fold(mut sum: u32) -> u16 {
 }
 
 /// Where the L3 header of `f` (14 octets or more) starts for
-/// net_checksum_calculate(): past an 802.1Q tag, an 802.1ad one, or an 802.1ad
+/// `net_checksum_calculate()`: past an 802.1Q tag, an 802.1ad one, or an 802.1ad
 /// and an 802.1Q one
 fn csum_l3(f: &[u8]) -> usize {
     match get16(f, 12) {
@@ -284,7 +284,7 @@ fn csum_l3(f: &[u8]) -> usize {
     }
 }
 
-/// QEMU's net_checksum_calculate(): the checksums asked for, filled into an
+/// QEMU's `net_checksum_calculate()`: the checksums asked for, filled into an
 /// IPv4 frame, TCP's and UDP's only when it is no fragment. A UDP checksum that
 /// comes to 0 stays 0.
 pub fn fill_checksums(f: &mut [u8], ip: bool, tcp: bool, udp: bool) {
@@ -324,7 +324,7 @@ pub fn fill_checksums(f: &mut [u8], ip: bool, tcp: bool, udp: bool) {
     put16(p, hl + at, !fold(sum));
 }
 
-/// net_checksum_calculate() leaves a UDP checksum that comes to 0 as it is, which
+/// `net_checksum_calculate()` leaves a UDP checksum that comes to 0 as it is, which
 /// says that there is none. Send 0xffff, OUR READING of RFC 768; what the
 /// hardware sends is not measured. The packets are those that it fills one in for.
 pub fn udp_sum_nonzero(f: &mut [u8]) {
@@ -353,7 +353,7 @@ pub fn udp_sum_nonzero(f: &mut [u8]) {
 }
 
 /// The checksums TX message 0 `msg0` leaves to the hardware, filled in (IPv4:
-/// net_checksum_calculate()'s reach)
+/// `net_checksum_calculate()`'s reach)
 pub fn tx_checksums(msg0: u32, f: &mut [u8]) {
     let udp = msg0 & TXMSG0_UCO != 0;
     fill_checksums(f, msg0 & TXMSG0_ICO != 0, msg0 & TXMSG0_TCO != 0, udp);
@@ -365,7 +365,7 @@ pub fn tx_checksums(msg0: u32, f: &mut [u8]) {
 // ---- RX messages ----
 
 /// The CPU reason of a frame the NPU's tunnel engine sends from CDM3 straight
-/// to CDM1, past the PPE (NOT_THROUGH_PPE in Airoha's GPL arht_dp_api.h),
+/// to CDM1, past the PPE (`NOT_THROUGH_PPE` in Airoha's GPL `arht_dp_api.h`),
 /// measured on the box
 pub const CRSN_NOT_THROUGH_PPE: u32 = 0x1e;
 
@@ -377,7 +377,7 @@ const RXMSG0_SPTAG: u32 = 0xff << RXMSG0_SPTAG_SHIFT;
 const RXMSG0_DECAP_TAG: u32 = 0xffff << RXMSG0_SPTAG_SHIFT;
 const RXMSG2_UDF_SHIFT: u32 = 24;
 const RXMSG2_UDF: u32 = 0xff << RXMSG2_UDF_SHIFT;
-/// CPU reason 20:16, FoE entry 15:0
+/// CPU reason 20:16, `FoE` entry 15:0
 const RXMSG1_PPE: u32 = 0x1f_ffff;
 /// The source port the driver reads, GDM1's for a frame from the switch, the
 /// NPU's for one its tunnel engine sent: its PSE port's number, as GDM2's is.
@@ -396,7 +396,7 @@ fn rx_sport(msg1: u32) -> u32 {
 }
 
 /// The GDM an RX message's source port names (the driver's
-/// airoha_en7581_get_dev_from_sport): 1, 2, or 0 for any other
+/// `airoha_en7581_get_dev_from_sport`): 1, 2, or 0 for any other
 pub fn sport_gdm(msg1: u32) -> u32 {
     match rx_sport(msg1) {
         SPORT_GDM1..=SPORT_GDM1_LAST => 1,
@@ -406,7 +406,7 @@ pub fn sport_gdm(msg1: u32) -> u32 {
 }
 
 /// The source port of a frame arriving on GDM `gdm` with RX message word 1
-/// `msg1`: the index of VIP_PORT_EN and IFC_PORT_EN, and what a classifier
+/// `msg1`: the index of `VIP_PORT_EN` and `IFC_PORT_EN`, and what a classifier
 /// knows the port by. GDM2's is 2 and GDM4's 0x18 (the driver sets its
 /// source interface offset to 8). GDM1's is the one `msg1` carries, 0x10-0x14
 /// (the switch port rides in the special tag); OUR READING: 0x10 when it
@@ -436,7 +436,7 @@ pub fn rx_set_oam(msg0: &mut u32, oam: bool) {
 /// GDM1 takes the switch's tag, of a frame from its port `port`, off into the
 /// message
 pub fn rx_set_switch_port(msg0: &mut u32, port: u8) {
-    *msg0 = *msg0 & !RXMSG0_SPTAG | u32::from(port) << RXMSG0_SPTAG_SHIFT;
+    *msg0 = *msg0 & !RXMSG0_SPTAG | (u32::from(port) << RXMSG0_SPTAG_SHIFT);
 }
 
 /// ... and leaves it in the frame otherwise: the source port in its second
@@ -448,14 +448,14 @@ pub fn switch_tagged(frame: &[u8], port: u8) -> Option<Vec<u8>> {
 
 /// A PPE hands the frame to the CPU for `crsn`, with flow table entry `entry`
 pub fn rx_set_ppe(msg: &mut [u32; 4], crsn: u32, entry: u32) {
-    msg[1] = msg[1] & !RXMSG1_PPE | crsn << 16 | entry;
+    msg[1] = msg[1] & !RXMSG1_PPE | (crsn << 16) | entry;
 }
 
 /// A PPE stripped the frame of its tunnel headers: the decap tag and the user
 /// defined field go with it to the CPU
 pub fn rx_set_stripped(msg: &mut [u32; 4], tag: u32, udf: u32) {
-    msg[0] = msg[0] & !RXMSG0_DECAP_TAG | (tag & 0xffff) << RXMSG0_SPTAG_SHIFT;
-    msg[2] = msg[2] & !RXMSG2_UDF | udf << RXMSG2_UDF_SHIFT;
+    msg[0] = msg[0] & !RXMSG0_DECAP_TAG | ((tag & 0xffff) << RXMSG0_SPTAG_SHIFT);
+    msg[2] = msg[2] & !RXMSG2_UDF | (udf << RXMSG2_UDF_SHIFT);
 }
 
 /// The frame comes from the NPU's source port, with the special tag of the
@@ -464,11 +464,11 @@ pub fn rx_set_stripped(msg: &mut [u32; 4], tag: u32, udf: u32) {
 /// shown
 pub fn rx_set_from_npu(msg: &mut [u32; 4], tag: u32) {
     rx_set_stripped(msg, tag, 0);
-    msg[1] = msg[1] & !RXMSG1_SPORT | SPORT_CDM3 << RXMSG1_SPORT_SHIFT;
+    msg[1] = msg[1] & !RXMSG1_SPORT | (SPORT_CDM3 << RXMSG1_SPORT_SHIFT);
 }
 
 /// ... and goes to the CPU past the PPE, with no entry: CPU reason
-/// NOT_THROUGH_PPE and entry 0x7fff. MEASURED on the box for a frame over its
+/// `NOT_THROUGH_PPE` and entry 0x7fff. MEASURED on the box for a frame over its
 /// tunnel slot's limit (CPU reason 0x1e on every such frame and on no other; the
 /// miss path answered them all, so the source port and tag are right)
 pub fn rx_set_past_ppe(msg: &mut [u32; 4], tag: u32) {
@@ -507,11 +507,11 @@ pub fn gdm_fwd_cfg(gdm: u32) -> u32 {
 /// Where a GDM with forward configuration `cfg` sends `frame`: by the frame's
 /// kind, a PSE port
 pub fn gdm_port(cfg: u32, frame: &[u8]) -> u32 {
-    cfg >> match cast(frame) {
+    (cfg >> match cast(frame) {
         Cast::Uni => 12,
         Cast::Broad => 8,
         Cast::Multi => 4,
-    } & 0xf
+    }) & 0xf
 }
 
 /// Whether GDM `gdm` drops an arriving frame as too long: an extension's to say
@@ -524,7 +524,7 @@ pub fn gdm_long(gdm: u32, long: impl FnOnce(u32) -> bool) -> bool {
 // ---- the classifier's headers and the VIP table ----
 
 /// A frame's headers, as the tables ahead of the PPE read them: the C
-/// AirohaFeParsed (airoha-fe.h), member for member, as ifc.rs has it. A
+/// `AirohaFeParsed` (airoha-fe.h), member for member, as ifc.rs has it. A
 /// change to one is a change to all
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -536,7 +536,7 @@ pub struct AirohaFeParsed {
     pub vid: [u16; 2],
     pub pppoe: bool,
     pub pppoe_sid: u16,
-    /// A PPPoE session frame's PPP protocol
+    /// A `PPPoE` session frame's PPP protocol
     pub ppp_proto: u16,
     /// 4, 6, or 0 for neither
     pub ipv: c_int,
@@ -568,7 +568,7 @@ pub struct AirohaFeParsed {
 const _: () = assert!(std::mem::size_of::<AirohaFeParsed>() == 96);
 
 /// Parse `f` for the IFC and the VIP table. OUR READING where the box cannot
-/// show it: the ethertype is the one past the VLAN tags; a PPPoE session frame's
+/// show it: the ethertype is the one past the VLAN tags; a `PPPoE` session frame's
 /// PPP payload is not parsed further; IPv6's L4 protocol is found past its
 /// hop-by-hop, routing, fragment and destination options headers, while its next
 /// header field is the first one (so a rule on next header 58 misses an MLD
@@ -651,9 +651,9 @@ pub fn parse(f: &[u8]) -> AirohaFeParsed {
 }
 
 /// Whether the IFC looks at a frame from source port `sport`: while it is on
-/// (IFC_CFG) and IFC_PORT_EN has the port on
+/// (`IFC_CFG`) and `IFC_PORT_EN` has the port on
 pub fn ifc_on(ifc_cfg: u32, port_en: u32, sport: u32) -> bool {
-    ifc_cfg & 1 != 0 && port_en >> sport & 1 != 0
+    ifc_cfg & 1 != 0 && (port_en >> sport) & 1 != 0
 }
 
 pub const VIP_ENTRIES: usize = 32;
@@ -662,7 +662,7 @@ const VIP_SWP_EN: u32 = 1 << 6;
 const VIP_DP_EN: u32 = 1 << 5;
 const VIP_SP_EN: u32 = 1 << 4;
 const VIP_EN: u32 = 1 << 0;
-/// The pattern's kinds (the driver's airoha_fe_vip_setup()): an ethertype, a PPP
+/// The pattern's kinds (the driver's `airoha_fe_vip_setup()`): an ethertype, a PPP
 /// protocol, an IP protocol, TCP or UDP ports (DP 31:16, SP 15:0)
 const VIP_ETYPE: u32 = 0;
 const VIP_PPP: u32 = 1;
@@ -671,12 +671,12 @@ const VIP_TCP: u32 = 3;
 const VIP_UDP: u32 = 4;
 
 /// The VIP table's ring for a frame (`p`) from source port `sport`, while
-/// VIP_PORT_EN (`port_en`) has the port on (the same index as IFC_PORT_EN): the
-/// VIP ring of the QDMA's CDM (its FWD_CFG `cdm_fwd_cfg`) when the first entry
+/// `VIP_PORT_EN` (`port_en`) has the port on (the same index as `IFC_PORT_EN`): the
+/// VIP ring of the QDMA's CDM (its `FWD_CFG` `cdm_fwd_cfg`) when the first entry
 /// it matches forces it to the CPU, None otherwise. OUR READING: an entry with
 /// both port enables matches the pair as written (the swap enable may be for both
 /// directions); a ports entry with neither enable matches every frame of its
-/// protocol. VIP_QSEL is the ring's number: the box puts its 4 on ring 4
+/// protocol. `VIP_QSEL` is the ring's number: the box puts its 4 on ring 4
 /// (measured).
 ///
 /// `entry(n)` is entry n's enable and pattern word. `unmodelled(n, type)` is told
@@ -689,7 +689,7 @@ pub fn vip_ring(
     entry: impl Fn(usize) -> (u32, u32),
     mut unmodelled: impl FnMut(usize, u32),
 ) -> Option<u32> {
-    if port_en >> sport & 1 == 0 {
+    if (port_en >> sport) & 1 == 0 {
         return None;
     }
     for n in 0..VIP_ENTRIES {
@@ -704,7 +704,7 @@ pub fn vip_ring(
                 && p.l4_proto == proto
                 && (pair(p.sport, p.dport) || en & VIP_SWP_EN != 0 && pair(p.dport, p.sport))
         };
-        let hit = match en >> 1 & 7 {
+        let hit = match (en >> 1) & 7 {
             VIP_ETYPE => p.etype == sp,
             VIP_PPP => p.pppoe && p.ppp_proto == sp,
             VIP_IP_PROTO => p.ipv != 0 && p.ip_proto == pat as u8,
@@ -716,7 +716,7 @@ pub fn vip_ring(
             }
         };
         if hit {
-            return (en & VIP_FCPU_EN != 0).then_some(cdm_fwd_cfg >> 20 & 0x1f);
+            return (en & VIP_FCPU_EN != 0).then_some((cdm_fwd_cfg >> 20) & 0x1f);
         }
     }
     None
@@ -731,12 +731,12 @@ pub fn crsn_reg(q: usize, crsn: u32) -> u32 {
 /// ... and the ring in that register's value: bits 4:0 of each reason's octet,
 /// four reasons a word
 pub fn crsn_ring(map: u32, crsn: u32) -> u32 {
-    map >> ((crsn & 3) * 8) & 0x1f
+    (map >> ((crsn & 3) * 8)) & 0x1f
 }
 
 // ---- RX descriptors ----
 
-/// Bytes of a descriptor: tcp_ts_reply, ctrl, addr, data, msg0..msg3
+/// Bytes of a descriptor: `tcp_ts_reply`, ctrl, addr, data, msg0..msg3
 const DESC_SIZE: u64 = 32;
 pub const CTRL_DONE: u32 = 1 << 31;
 const CTRL_DROP: u32 = 1 << 30;
@@ -809,12 +809,12 @@ pub fn rx_desc_len(ctrl: u32, sg: bool) -> u32 {
     }
 }
 
-/// A frame of `len` octets being fitted into descriptors. First take() each
-/// descriptor while more() says so, then write the `need` ones it took, each
-/// with its seg() and its done() word.
+/// A frame of `len` octets being fitted into descriptors. First `take()` each
+/// descriptor while `more()` says so, then write the `need` ones it took, each
+/// with its `seg()` and its `done()` word.
 ///
 /// Without scatter-gather a frame longer than its descriptor's buffer fills the
-/// buffer, and the descriptor is done with its overflow bit (CTRL_DROP) and the
+/// buffer, and the descriptor is done with its overflow bit (`CTRL_DROP`) and the
 /// length written. The length the silicon reports there is unmeasured, and the
 /// written one is what a driver that checks only the length would pass up.
 #[derive(Clone, Copy, Debug)]
@@ -829,7 +829,7 @@ pub struct RxFit {
 }
 
 impl RxFit {
-    /// `pad`: the frame starts that far into the first buffer (RX_2B_OFFSET: 2)
+    /// `pad`: the frame starts that far into the first buffer (`RX_2B_OFFSET`: 2)
     pub fn new(len: usize, sg: bool, pad: u32) -> Self {
         Self {
             len,
@@ -870,7 +870,7 @@ impl RxFit {
 
     /// The octets of the frame from `off` on that go into its descriptor `i`.
     /// `ctrl` is read again: should the guest have made the buffer shorter than
-    /// skip() since take(), the rest of the frame goes there
+    /// `skip()` since `take()`, the rest of the frame goes there
     pub fn seg(&self, i: u32, ctrl: u32, off: usize) -> usize {
         let room = rx_desc_len(ctrl, self.sg).wrapping_sub(self.skip(i));
         (room as usize).min(self.len - off)
@@ -886,15 +886,15 @@ impl RxFit {
 
 // ---- LRO ----
 
-/// The CDM LRO queue that is enabled (CDM_LRO_EN `en`) and aggregates into RX ring
-/// `ring` (`map`, the two CDM_LRO_RXQ registers: five bits a queue, four a
+/// The CDM LRO queue that is enabled (`CDM_LRO_EN` `en`) and aggregates into RX ring
+/// `ring` (`map`, the two `CDM_LRO_RXQ` registers: five bits a queue, four a
 /// register)
 pub fn lro_queue(en: u32, map: [u32; 2], ring: u32) -> Option<u32> {
-    (0..8).find(|&i| en >> i & 1 != 0 && crsn_ring(map[i as usize / 4], i) == ring)
+    (0..8).find(|&i| (en >> i) & 1 != 0 && crsn_ring(map[i as usize / 4], i) == ring)
 }
 
 /// Whether an LRO queue's ring cannot take its aggregates. The hardware writes
-/// one of up to the CDM's size limit (CDM_LRO_LIMIT `limit`) into one buffer of
+/// one of up to the CDM's size limit (`CDM_LRO_LIMIT` `limit`) into one buffer of
 /// an LRO ring, which takes no scatter-gather. So the ring must have
 /// scatter-gather off (`scatter`, its register) and no posted buffer shorter than
 /// the limit (`min`, of `posted`)
@@ -923,7 +923,7 @@ impl Meter {
     /// while it is off
     pub fn new(cfg: u32, misc: u32, token_rate: u32, bucket_shift: u32) -> Option<Self> {
         let slow = if misc & TRTCM_TICK_SEL != 0 {
-            cfg >> 16 & 0x3fff
+            (cfg >> 16) & 0x3fff
         } else {
             1
         };
@@ -975,54 +975,54 @@ const MCAST_STAG_PORTS: u32 = 0x3f;
 pub const MCAST_CHANS: u32 = 16;
 
 fn mcast_port(cfg: u32) -> u32 {
-    cfg >> 21 & 0xf
+    (cfg >> 21) & 0xf
 }
 
 /// QDMA0's multicast channels a bound entry selects, bit n channel n: channels 0-5
-/// by bits 5:0 of its special tag, 6-10 by its QoS channel field, 11-15 by its
+/// by bits 5:0 of its special tag, 6-10 by its `QoS` channel field, 11-15 by its
 /// NBQ field.
 ///
-/// From Airoha's GPL driver (arht_dp_api.c, airoha_qdma_multicast_init()). The
+/// From Airoha's GPL driver (`arht_dp_api.c`, `airoha_qdma_multicast_init()`). The
 /// box's registers hold the same table; the replication itself was never seen to
 /// run.
 pub fn mcast_select(tag: u32, chan: u32, nbq: u32) -> u32 {
-    tag & MCAST_STAG_PORTS | chan << 6 | nbq << 11
+    tag & MCAST_STAG_PORTS | (chan << 6) | (nbq << 11)
 }
 
 /// Whether the model sends the copies of a frame that selects channels `sel`:
-/// not with QDMA0's GLOBAL_CFG (`global_cfg`) multicast off or no channel
+/// not with QDMA0's `GLOBAL_CFG` (`global_cfg`) multicast off or no channel
 /// selected, nor one for a port it does not send to (anything but GDM1 and GDM4,
-/// a channel left at reset among them). `cfg(c)` is channel c's Q_MCAST_CHAN_CFG
+/// a channel left at reset among them). `cfg(c)` is channel c's `Q_MCAST_CHAN_CFG`
 pub fn mcast_ok(global_cfg: u32, sel: u32, cfg: impl Fn(u32) -> u32) -> bool {
     const MCAST_EN: u32 = 1 << 21;
     global_cfg & MCAST_EN != 0
         && sel != 0
         && (0..MCAST_CHANS)
-            .filter(|c| sel >> c & 1 != 0)
+            .filter(|c| (sel >> c) & 1 != 0)
             .all(|c| matches!(mcast_port(cfg(c)), PSE_PORT_GDM1 | PSE_PORT_GDM4))
 }
 
 /// The TX message of channel `c`'s copy. It leaves as the channel's configuration
 /// `cfg` says: on that PSE port, with that NBQ and special tag (above the six port
-/// bits, the entry's own `tag` while MCAST_KEEP_STAG_HI is set), on QoS channel
+/// bits, the entry's own `tag` while `MCAST_KEEP_STAG_HI` is set), on `QoS` channel
 /// number the channel's
 pub fn mcast_msg(c: u32, cfg: u32, tag: u32, qid: u32, index: u32) -> [u32; 4] {
     let mut stag = cfg & 0xffff;
     if cfg & MCAST_KEEP_STAG_HI != 0 {
         stag |= tag & 0xffff & !MCAST_STAG_PORTS;
     }
-    tx_msg(stag, c, qid, mcast_port(cfg), index, cfg >> 16 & 0x1f)
+    tx_msg(stag, c, qid, mcast_port(cfg), index, (cfg >> 16) & 0x1f)
 }
 
 // ---- the NPU's bridge ----
 
 /// A frame for the NPU's bridge (PSE port 6, CDM3) goes with a header of
-/// NPU_BRIDGE_HDR octets in front of it, as the firmware reads one: word 0 bits
-/// 15:0 its length, 26:20 its L2 length and 27, 28 IPv4, IPv6 (npu_l2_word()),
+/// `NPU_BRIDGE_HDR` octets in front of it, as the firmware reads one: word 0 bits
+/// 15:0 its length, 26:20 its L2 length and 27, 28 IPv4, IPv6 (`npu_l2_word()`),
 /// word 1 bits 30:28 the hop flags, word 4 the flow table entry (15:0) and the
 /// egress the driver kept in the meter word's tunnel MTU field, or for the
 /// fragment hop the MTU (31:16), word 5 bits 7:0 the entry's user defined field.
-/// What the firmware sends back has its egress header in front (NpuEgress).
+/// What the firmware sends back has its egress header in front (`NpuEgress`).
 pub const NPU_BRIDGE_HDR: usize = 32;
 /// The longest frame its header can name
 pub const NPU_BRIDGE_MAX: usize = 0xffff;
@@ -1030,10 +1030,10 @@ pub const NPU_BRIDGE_MAX: usize = 0xffff;
 pub const NPU_HDR_HOP_FRAG: u32 = 1 << 28;
 
 /// Bits 26:20 and 28:27 of a bridge header's word 0 for `frame` as the PPE wrote
-/// it: its L2 length (14, 4 more per VLAN tag, 8 more behind PPPoE) and whether
+/// it: its L2 length (14, 4 more per VLAN tag, 8 more behind `PPPoE`) and whether
 /// IPv4 or IPv6 follows. OUR READING, of the firmware: the hardware fills them
 /// for every frame. Nothing has measured it on the box. The tunnel engine's
-/// SRV6_ADD strips that many octets, and ignores bits 28:27.
+/// `SRV6_ADD` strips that many octets, and ignores bits 28:27.
 pub fn npu_l2_word(frame: &[u8]) -> u32 {
     let mut o = 12;
     while o + 2 <= frame.len() {
@@ -1056,26 +1056,28 @@ pub fn npu_l2_word(frame: &[u8]) -> u32 {
         }
         o += 2;
         let l2 = (o & 0x7f) as u32;
-        return l2 << 20 | u32::from(et == ETH_P_IP) << 27 | u32::from(et == ETH_P_IPV6) << 28;
+        return (l2 << 20)
+            | (u32::from(et == ETH_P_IP) << 27)
+            | (u32::from(et == ETH_P_IPV6) << 28);
     }
     0
 }
 
-/// `frame` (at most NPU_BRIDGE_MAX octets) behind its bridge header: `hop` 0 or
-/// NPU_HDR_HOP_FRAG, `info` the egress or the MTU, `index` the entry, `udf` its
+/// `frame` (at most `NPU_BRIDGE_MAX` octets) behind its bridge header: `hop` 0 or
+/// `NPU_HDR_HOP_FRAG`, `info` the egress or the MTU, `index` the entry, `udf` its
 /// user defined field
 pub fn npu_bridge_frame(frame: &[u8], hop: u32, info: u32, index: u32, udf: u32) -> Vec<u8> {
     let mut b = vec![0; NPU_BRIDGE_HDR + frame.len()];
     put32_le(&mut b, 0, frame.len() as u32 | npu_l2_word(frame));
     put32_le(&mut b, 4, hop);
-    put32_le(&mut b, 16, (info & 0xffff) << 16 | index & 0xffff);
+    put32_le(&mut b, 16, ((info & 0xffff) << 16) | index & 0xffff);
     put32_le(&mut b, 20, udf & 0xff);
     b[NPU_BRIDGE_HDR..].copy_from_slice(frame);
     b
 }
 
 /// The egress header of a frame the firmware sends out of the bridge: word 4 bits
-/// 7:3 the QoS channel and 2:0 the queue, word 5 bits 23:20 the PSE port and
+/// 7:3 the `QoS` channel and 2:0 the queue, word 5 bits 23:20 the PSE port and
 /// 19:15 the NBQ; and word 4's special tag, which only the tunnel engine's and
 /// the fragment channel's frames are read for
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1094,7 +1096,7 @@ impl NpuEgress {
         let (w4, w5) = (get32_le(hdr, 16), get32_le(hdr, 20));
         let eg = Self {
             pse_port: tx_fport(w5),
-            nbq: w5 >> 15 & 0x1f,
+            nbq: (w5 >> 15) & 0x1f,
             chan: tx_chan(w4),
             qid: tx_queue(w4),
             tag: tx_sp_tag(w4),
@@ -1105,9 +1107,9 @@ impl NpuEgress {
 
 // ---- the fragment port ----
 
-/// REG_IP_FRAG_FP's PSE port and NBQ: where the fragment hop sends a frame
+/// `REG_IP_FRAG_FP`'s PSE port and NBQ: where the fragment hop sends a frame
 pub fn frag_port(fp: u32) -> (u32, u32) {
-    (fp >> 5 & 0xf, fp & 0x1f)
+    ((fp >> 5) & 0xf, fp & 0x1f)
 }
 
 /// What becomes of a frame the NPU sends out of its fragment channel
@@ -1120,12 +1122,12 @@ pub enum FragOut<'a> {
     /// bridge's free count came back)
     Freed,
     /// To the CPU, as the tunnel engine's frame over its slot's limit goes
-    /// (measured on the box): rx_set_past_ppe() with this special tag (that
+    /// (measured on the box): `rx_set_past_ppe()` with this special tag (that
     /// firmware: a refusal's 0x8000 | the MTU, or 58 for a datagram given up,
     /// whose pieces still queued read the same header)
     Cpu { tag: u32, frame: &'a [u8] },
     /// A piece, or a frame that fits: its IPv4 header checksum done again when
-    /// `ip_sum` (frag_ip_sum()), the entry's tunnel insert, and out of the entry's
+    /// `ip_sum` (`frag_ip_sum()`), the entry's tunnel insert, and out of the entry's
     /// egress
     Piece { ip_sum: bool, frame: &'a [u8] },
 }
@@ -1151,7 +1153,7 @@ pub fn frag_out(cmd: u32, out: &[u8], max: usize) -> FragOut<'_> {
     if frame.len() > max {
         return FragOut::Unmodelled;
     }
-    if cmd >> 24 & 7 == TYPE_FREE {
+    if (cmd >> 24) & 7 == TYPE_FREE {
         return FragOut::Freed;
     }
     let w0 = get32_le(out, 0);

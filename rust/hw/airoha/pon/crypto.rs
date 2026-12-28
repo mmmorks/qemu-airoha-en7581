@@ -21,7 +21,7 @@ fn xor(to: &mut [u8], with: &[u8]) {
 /// Multiply an AES-CMAC subkey by x in GF(2^128) (RFC 4493)
 fn double(k: Block) -> Block {
     let k = u128::from_be_bytes(k);
-    (k << 1 ^ if k >> 127 != 0 { 0x87 } else { 0 }).to_be_bytes()
+    ((k << 1) ^ if k >> 127 != 0 { 0x87 } else { 0 }).to_be_bytes()
 }
 
 /// The AES-CMAC (RFC 4493) of `m` under `key`
@@ -50,7 +50,7 @@ const G_CTR_MASK: u64 = (1 << 46) - 1;
 /// of the 138 bits dropped (G.984.3 12.2)
 fn g_block(ctr: u64) -> Block {
     let ctr = u128::from(ctr & G_CTR_MASK);
-    (ctr << 92 | ctr << 46 | ctr).to_be_bytes()
+    ((ctr << 92) | (ctr << 46) | ctr).to_be_bytes()
 }
 
 enum Counter {
@@ -79,7 +79,7 @@ impl Cipher {
     /// complement upstream (`up`; G.9807.1 C.15.4.3)
     pub fn xgs(key: Block, ctr: u64, up: bool) -> Self {
         let low = if up { !ctr } else { ctr };
-        let first = Counter::Xgs(u128::from(ctr) << 64 | u128::from(low));
+        let first = Counter::Xgs((u128::from(ctr) << 64) | u128::from(low));
         Self { key, first }
     }
 

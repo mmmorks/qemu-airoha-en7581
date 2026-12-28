@@ -23,7 +23,7 @@
 //! encryption (G.984.3 12, G.9807.1 C.15.4); the GPON BIP and FEC counts;
 //! upstream grants to GDM2's T-CONT queues.
 //!
-//! Not modelled: a real bandwidth map (sizes, DBRu, burst timing), a drifting
+//! Not modelled: a real bandwidth map (sizes, `DBRu`, burst timing), a drifting
 //! round trip, the random delay, XGS-PON's FEC and line counters, the PHY's
 //! calibration readings, the optics' polarity settings.
 //!
@@ -157,7 +157,7 @@ impl World for Out<'_> {
         Dma::UNSPECIFIED.write(self.io, addr, data).is_ok()
     }
 
-    /// Not log_mask_ln!(): see i2c/lib.rs's log()
+    /// Not `log_mask_ln!()`: see i2c/lib.rs's `log()`
     fn log_guest_error(&mut self, what: fmt::Arguments) {
         // SAFETY: an integer, read as log_mask_ln!() reads it
         if unsafe { util::bindings::qemu_loglevel } & Log::GuestError as u32 != 0 {
@@ -177,7 +177,7 @@ impl NicDevice for AirohaPon {
 /// The GPIO model's watcher: a line changed.
 ///
 /// # Safety
-/// `opaque` is an AirohaPon.
+/// `opaque` is an `AirohaPon`.
 unsafe extern "C" fn lines_changed(opaque: *mut c_void) {
     // SAFETY: the caller's
     let dev = unsafe { &*opaque.cast::<AirohaPon>() };
@@ -237,7 +237,9 @@ impl AirohaPon {
         // SAFETY: the open NIC keeps the device until QEMU exits
         WIRED.set(Some(unsafe { NonNull::from(self).as_ref() }));
         // SAFETY: the same
-        unsafe { airoha_gpio_watch(lines_changed, std::ptr::from_ref(self).cast_mut().cast()) };
+        unsafe {
+            airoha_gpio_watch(lines_changed, std::ptr::from_ref(self).cast_mut().cast());
+        }
         Ok(())
     }
 
@@ -315,7 +317,9 @@ pub unsafe extern "C" fn airoha_pon_left_on(pon: *const AirohaPon, left: *mut u3
         s.xgs_running().into(),
     ];
     // SAFETY: the caller's
-    unsafe { left.cast::<[u32; 3]>().write(words) };
+    unsafe {
+        left.cast::<[u32; 3]>().write(words);
+    }
 }
 
 // airoha-pon.h, for the frame engine. airoha_pon_gem_rx() alone calls out of the
@@ -334,7 +338,7 @@ pub extern "C" fn airoha_pon_gem_count(port: u32, tx: bool, bytes: usize) {
 }
 
 /// # Safety
-/// c::gem_rx()'s
+/// `c::gem_rx()`'s
 #[no_mangle]
 pub unsafe extern "C" fn airoha_pon_gem_rx(
     port: u32,
@@ -351,7 +355,7 @@ pub unsafe extern "C" fn airoha_pon_gem_rx(
 }
 
 /// # Safety
-/// c::gem_tx()'s
+/// `c::gem_tx()`'s
 #[no_mangle]
 pub unsafe extern "C" fn airoha_pon_gem_tx(
     port: u32,

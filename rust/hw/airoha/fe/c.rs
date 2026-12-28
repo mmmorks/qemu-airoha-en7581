@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! What the frame engine calls in the models around it (the switch, the PON MAC,
 //! the PCS, the GPIO model, the packet engine, the tunnel table, the classifier)
-//! and in an extension (AirohaFeExt), and what they call in it.
+//! and in an extension (`AirohaFeExt`), and what they call in it.
 //!
 //! Their interface is C, in airoha-*.h. The structures and functions used here are
 //! written out again from there, by hand: a change to one is a change to all. All
 //! the unsafe code of the frame engine's logic is here.
 //!
 //! What can come back: the packet engine calls back for registers and entries
-//! (AirohaPpeIo, below) while it runs. The PON MAC and the GPIO model drive lines
+//! (`AirohaPpeIo`, below) while it runs. The PON MAC and the GPIO model drive lines
 //! and can send on their own netdev, whose peer may be ours. The others only
 //! compute, but some keep a pointer into the state for the length of the call. So
 //! every call here is made with the state let go, through `World::call()`, but for
@@ -38,7 +38,7 @@ impl<T> Ptr<T> {
         Self(null_mut())
     }
 
-    pub const fn is_null(&self) -> bool {
+    pub fn is_null(&self) -> bool {
         self.0.is_null()
     }
 }
@@ -315,7 +315,7 @@ extern "C" {
 // switch and the PCS are the ones made for this machine, which are never freed.
 
 /// The registers of the state at `s`, for C that finds the rest of the state from
-/// them (airoha_fe_ifc())
+/// them (`airoha_fe_ifc()`)
 fn regs_of(s: *mut Fe) -> *mut u32 {
     // SAFETY: World::call()'s `s` is the state; no reference is made
     unsafe { (&raw mut (*s).regs).cast() }
@@ -337,7 +337,7 @@ fn tun_of(s: *mut Fe) -> *mut AirohaTunTable {
 static EXT: AtomicPtr<AirohaFeExt> = AtomicPtr::new(null_mut());
 
 /// # Safety
-/// `ext` is null or stays an AirohaFeExt, whose members do what airoha-fe.h says.
+/// `ext` is null or stays an `AirohaFeExt`, whose members do what airoha-fe.h says.
 #[no_mangle]
 pub unsafe extern "C" fn airoha_fe_set_ext(ext: *const AirohaFeExt) {
     EXT.store(ext.cast_mut(), Ordering::Relaxed);
@@ -346,7 +346,7 @@ pub unsafe extern "C" fn airoha_fe_set_ext(ext: *const AirohaFeExt) {
 /// The IFC's table, of the frame engine whose registers are at `fe`
 ///
 /// # Safety
-/// `fe` is what a member of AirohaFeExt was given as such.
+/// `fe` is what a member of `AirohaFeExt` was given as such.
 #[no_mangle]
 pub unsafe extern "C" fn airoha_fe_ifc(fe: *const u32) -> *mut AirohaIfc {
     // SAFETY: the caller's: regs_of() made it, from the whole state's address

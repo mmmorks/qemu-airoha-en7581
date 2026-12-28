@@ -10,7 +10,7 @@
 //! silicon. That PPE2 uses its own registers, not PPE1's, is an assumption.
 //!
 //! Not covered, and answered with `None`: hash modes other than 0
-//! and 1, a value other than 0 in REG_PPE_TB_CFG bits 19:16, a table size that
+//! and 1, a value other than 0 in `REG_PPE_TB_CFG` bits 19:16, a table size that
 //! is not a power of two from 1024 to 16384 (8192 for PPE2), and packet types
 //! other than those below. The DRAM table, a GRE call ID in the key and an
 //! ingress interface index in the hash are not covered either, but the inputs
@@ -33,11 +33,11 @@ const NO_PORTS: u32 = 0x5a5a_5a00;
 
 /// The settings of one PPE
 pub struct HashCfg {
-    /// REG_PPE_TB_CFG
+    /// `REG_PPE_TB_CFG`
     pub tb_cfg: u32,
-    /// REG_PPE_TB_HASH_CFG
+    /// `REG_PPE_TB_HASH_CFG`
     pub tb_hash_cfg: u32,
-    /// REG_PPE_HASH_SEED
+    /// `REG_PPE_HASH_SEED`
     pub seed: u32,
     /// SRAM entries the PPE searches
     pub entries: u32,

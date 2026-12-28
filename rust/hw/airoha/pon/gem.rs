@@ -8,10 +8,10 @@ use super::crypto::Cipher;
 use super::ploam::{data_grant, g_lower_slot};
 use super::regs::*;
 
-/// AIROHA_PON_FRAMING_LEN: a frame's framing, as airoha-pon.h has it
+/// `AIROHA_PON_FRAMING_LEN`: a frame's framing, as airoha-pon.h has it
 pub const FRAMING_LEN: usize = 16;
 
-/// Why the MAC lost a downstream frame, AIROHA_PON_RX_ in airoha-pon.h. The
+/// Why the MAC lost a downstream frame, `AIROHA_PON_RX_*` in airoha-pon.h. The
 /// gate's counters are in this order, 0 the frames passed.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Lost {
@@ -54,7 +54,7 @@ fn g_port_valid(s: &Pon, port: u32) -> bool {
 fn x_port_valid(s: &Pon, port: u32) -> bool {
     s.x.ports
         .get(port as usize)
-        .is_some_and(|p| p & 1 << 2 != 0)
+        .is_some_and(|p| p & (1 << 2) != 0)
 }
 
 fn add(gem: &mut Gem, frames: usize, bytes: usize, len: usize) {
@@ -62,7 +62,7 @@ fn add(gem: &mut Gem, frames: usize, bytes: usize, len: usize) {
     gem[bytes] = gem[bytes].wrapping_add(len as u64);
 }
 
-/// airoha_pon_gem_count(). Every Port-ID in the port table counts, the OMCC's
+/// `airoha_pon_gem_count()`. Every Port-ID in the port table counts, the OMCC's
 /// too; the GEM index table is kept and decides nothing. A frame's payload bytes
 /// are the Ethernet frame without an FCS: OUR CHOICE.
 pub fn count(s: &mut Pon, port: u32, tx: bool, len: usize) {
@@ -111,7 +111,7 @@ pub struct Gated {
     pub cipher: Option<Cipher>,
 }
 
-/// airoha_pon_gem_rx(), but for the frame itself: its framing, if it has one, and
+/// `airoha_pon_gem_rx()`, but for the frame itself: its framing, if it has one, and
 /// the length without it.
 ///
 /// That the MAC passes a frame only in O5, by its activation-state word, is OUR
@@ -143,7 +143,7 @@ pub fn rx(w: &mut impl World, port: u32, framing: Option<[u8; FRAMING_LEN]>, len
     if gpon {
         // a frame without its framing is taken as one of the last superframe, at
         // its first word
-        let ctr = ctr.unwrap_or(u64::from(last_sf) << 16);
+        let ctr = ctr.unwrap_or_else(|| u64::from(last_sf) << 16);
         superframe(w, (ctr >> 16) as u32 & G_SF_MASK);
         let mut s = w.state();
         if g_port_valid(&s, port) {
@@ -164,14 +164,14 @@ pub fn rx(w: &mut impl World, port: u32, framing: Option<[u8; FRAMING_LEN]>, len
     } else if xgs {
         let mut s = w.state();
         if let Some(ctr) = ctr {
-            s.x.count.sfc = ctr >> 14 & X_SFC_MASK;
+            s.x.count.sfc = (ctr >> 14) & X_SFC_MASK;
         }
         // a key index names a key the MAC holds valid, or the frame goes
         if !x_port_valid(&s, port) {
             lost = Some(Lost::Port);
         } else if key_index != KEY_CLEAR {
             let n = usize::from(key_index - 1);
-            if key_index == KEY_RESERVED || s[X_DS_KEYS] >> n & 1 == 0 {
+            if key_index == KEY_RESERVED || (s[X_DS_KEYS] >> n) & 1 == 0 {
                 lost = Some(Lost::Key);
             } else {
                 cipher = Some(Cipher::xgs(s.key(X_DATA_KEY[n]), ctr.unwrap_or(0), false));
@@ -195,7 +195,7 @@ pub fn rx(w: &mut impl World, port: u32, framing: Option<[u8; FRAMING_LEN]>, len
     Gated { lost, oam, cipher }
 }
 
-/// airoha_pon_gem_tx(), but for the frame itself: None, or the framing of a frame
+/// `airoha_pon_gem_tx()`, but for the frame itself: None, or the framing of a frame
 /// of `len` octets and what encrypts it. The 10G MAC running, the port valid with
 /// upstream encryption, and an upstream key: GPON encrypts no upstream.
 ///
@@ -203,7 +203,7 @@ pub fn rx(w: &mut impl World, port: u32, framing: Option<[u8; FRAMING_LEN]>, len
 /// of the last downstream frame, and blocks numbered from 0 as it changes.
 pub fn tx(s: &mut Pon, port: u32, len: usize, room: usize) -> Option<([u8; FRAMING_LEN], Cipher)> {
     let us = s[X_US_KEY];
-    let encrypted = |p: &u8| p & (1 << 2 | 1 << 0) == 1 << 2 | 1 << 0;
+    let encrypted = |p: &u8| p & ((1 << 2) | (1 << 0)) == (1 << 2) | (1 << 0);
     if s.stand_in
         || !s.xgs_running()
         || !s.x.ports.get(port as usize).is_some_and(encrypted)
@@ -221,7 +221,7 @@ pub fn tx(s: &mut Pon, port: u32, len: usize, room: usize) -> Option<([u8; FRAMI
         count.up_sfc = count.sfc;
         count.up_ifc = 0;
     }
-    let ctr = count.up_sfc << 14 | u64::from(count.up_ifc & X_IFC_MASK);
+    let ctr = (count.up_sfc << 14) | u64::from(count.up_ifc & X_IFC_MASK);
     // the 8-octet XGEM header's blocks and the payload's
     count.up_ifc = count.up_ifc.wrapping_add((8 + len).div_ceil(16) as u32);
 

@@ -62,7 +62,7 @@ const DDMI_NAMES: [&CStr; DDMI_N] = [
 pub struct AirohaEn7572 {
     parent_obj: ParentField<SysBusDevice>,
     iomem: MemoryRegion,
-    /// 8 s is OUR CHOICE: TX_UNMEASURED in i2c/regs.rs
+    /// 8 s is OUR CHOICE: `TX_UNMEASURED` in i2c/regs.rs
     #[property(rename = "tx-unmeasured-ms", default = 8000)]
     tx_unmeasured_ms: u32,
     regs: BqlRefCell<Regs>,
@@ -160,7 +160,7 @@ impl AirohaEn7572 {
     }
 }
 
-/// Not log_mask_ln!(): QEMU 11.2.0's rust_fwrite() returns 0 when it wrote, which
+/// Not `log_mask_ln!()`: QEMU 11.2.0's `rust_fwrite()` returns 0 when it wrote, which
 /// Rust takes for a failure, so a line ends after its first piece. This is one
 /// piece.
 fn log(fault: Fault) {
@@ -184,7 +184,7 @@ extern "C" {
     static uint16_type_info: qom::bindings::QAPITypeInfo;
 }
 
-/// `opaque` is the reading's index, as class_init() gave it
+/// `opaque` is the reading's index, as `class_init()` gave it
 unsafe extern "C" fn get_ddmi(
     obj: *mut qom::bindings::Object,
     v: *mut util::bindings::Visitor,
@@ -196,7 +196,9 @@ unsafe extern "C" fn get_ddmi(
     let chip = unsafe { &*obj.cast::<AirohaEn7572>() };
     let mut val = chip.regs.borrow().ddmi(opaque as usize);
     // SAFETY: QOM's own visitor, name and error
-    unsafe { util::bindings::visit_type_uint16(v, name, &mut val, errp) };
+    unsafe {
+        util::bindings::visit_type_uint16(v, name, &mut val, errp);
+    }
 }
 
 unsafe extern "C" fn set_ddmi(
@@ -257,7 +259,7 @@ pub extern "C" fn airoha_en7572_light(light: bool) {
 
 /// # Safety
 /// `msg` is the message's four words and `len` is writable, and nothing else uses
-/// them meanwhile; `data` has room for WIRE_MAX bytes, which need not be set.
+/// them meanwhile; `data` has room for `WIRE_MAX` bytes, which need not be set.
 #[no_mangle]
 pub unsafe extern "C" fn airoha_en7572_wire(
     sub: u8,
@@ -267,7 +269,9 @@ pub unsafe extern "C" fn airoha_en7572_wire(
     len: *mut usize,
 ) -> bool {
     // SAFETY: the caller's
-    unsafe { *len = 0 };
+    unsafe {
+        *len = 0;
+    }
     let Some(chip) = WIRED.get() else {
         return false;
     };

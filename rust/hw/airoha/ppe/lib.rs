@@ -12,18 +12,18 @@
 //!    DS-Lite, behind up to two VLAN tags, with the IP protocol list
 //!  - the two SRAM hash slots (ppe/hash.rs), four entries a bucket
 //!  - learn: an UNBIND entry counts its frames per second, and reaches the CPU
-//!    as HIT_UNBIND_RATE_REACHED at the bind rate
-//!  - forward by a BIND entry: MACs, VLAN tags, NAT, TTL, QoS channel and queue,
+//!    as `HIT_UNBIND_RATE_REACHED` at the bind rate
+//!  - forward by a BIND entry: MACs, VLAN tags, NAT, TTL, `QoS` channel and queue,
 //!    the egress port, 6RD and DS-Lite headers, a tunnel slot's headers put on,
-//!    or taken off for a second pass (ppe/tunnel.rs), or the IPsec engine
-//!  - timestamps, and aging of the classes PPE_TB_CFG enables
+//!    or taken off for a second pass (ppe/tunnel.rs), or the `IPsec` engine
+//!  - timestamps, and aging of the classes `PPE_TB_CFG` enables
 //!
 //! Not modelled: the DRAM table, the L2 bridge class, PREBIND, TCP FIN aging,
-//! keepalive, PPPoE, WLAN egress, IB2_MULTICAST, and GDM3 and GDM4 as an entry's
+//! keepalive, `PPPoE`, WLAN egress, `IB2_MULTICAST`, and GDM3 and GDM4 as an entry's
 //! port. A frame hitting a bound entry that needs something missing is
-//! AIROHA_PPE_UNMODELED: refused, not guessed at. So is one that needs IB2_PCP,
+//! `AIROHA_PPE_UNMODELED`: refused, not guessed at. So is one that needs `IB2_PCP`,
 //! or a tunnel that ppe/tunnel.rs does not know, unless an extension models them
-//! (AirohaPpeExt, airoha-ppe.h). What left_out() or ppe/tunnel.rs refuses
+//! (`AirohaPpeExt`, airoha-ppe.h). What `left_out()` or ppe/tunnel.rs refuses
 //! is logged, with -d unimp; the rest is not.
 //!
 //! The C side is airoha-ppe.h. Its structures and functions are written out
@@ -38,7 +38,7 @@ use std::ffi::CString;
 use c::{AirohaPpeFwd, AirohaPpeIo};
 use hash::{ppe_hash, HashCfg};
 
-/// The PPE's registers in the FE window, at PPE1; PPE2's are PPE2_REGS further
+/// The PPE's registers in the FE window, at PPE1; PPE2's are `PPE2_REGS` further
 const PPE2_REGS: u32 = 0x1000;
 const PPE_GLO_CFG: u32 = 0x0e00;
 const GLO_CFG_EN: u32 = 1 << 0;
@@ -72,8 +72,8 @@ const HASH_CFG_DRAM_EN: u32 = 1 << 16;
 const GDM1_INGRESS_CFG: u32 = 0x0510;
 const GDM_STAG_EN: u32 = 1 << 0;
 
-/// The CPU reasons: the MT7622 PPE's numbers, and FoeCpuReason's in Airoha's GPL
-/// driver (arht_dp_api.h)
+/// The CPU reasons: the MT7622 PPE's numbers, and `FoeCpuReason`'s in Airoha's GPL
+/// driver (`arht_dp_api.h`)
 const CRSN_OPTION_HEADER: u32 = 0x03;
 const CRSN_UN_HIT: u32 = 0x0d;
 const CRSN_HIT_UNBIND: u32 = 0x0e;
@@ -83,15 +83,15 @@ const CRSN_HIT_TTL_1: u32 = 0x11;
 /// The flow table entries of PPE n's SRAM start at n * this index
 const SRAM_PER_PPE: u32 = 8192;
 const NO_ENTRY: u32 = 0xffff;
-/// Entries in a bucket (AIROHA_PPE_HASH_WAYS)
+/// Entries in a bucket (`AIROHA_PPE_HASH_WAYS`)
 const HASH_WAYS: u32 = 4;
 /// The NPU bridge channel (an entry's NBQ to PSE port 6) of the firmware's
 /// tunnel engine, core 7
 const NPU_TUNNEL_NBQ: u32 = 7;
-/// The flow stats entries: 4096 per PPE, at the top of its SRAM (airoha_ppe.c)
+/// The flow stats entries: 4096 per PPE, at the top of its SRAM (`airoha_ppe.c`)
 const STATS_PER_PPE: u32 = 4096;
 
-/// The entry (airoha_eth.h struct airoha_foe_entry), by word
+/// The entry (`airoha_eth.h` struct `airoha_foe_entry`), by word
 type Entry = [u32; 20];
 
 const IB1_STATE: u32 = 3 << 28;
@@ -111,15 +111,15 @@ const DATA_TUNNEL: u32 = 1 << 6;
 const SMAC_KEEP: u32 = 0xf;
 
 fn ib1_type(ib1: u32) -> u32 {
-    ib1 >> 25 & 7
+    (ib1 >> 25) & 7
 }
 
 fn ib1_unbind_packets(ib1: u32) -> u32 {
-    ib1 >> 8 & 0xffff
+    (ib1 >> 8) & 0xffff
 }
 
 fn ib2_pse_port(ib2: u32) -> u32 {
-    ib2 >> 5 & 0xf
+    (ib2 >> 5) & 0xf
 }
 
 /// The entry's user defined field, or the SOE's SA
@@ -130,8 +130,8 @@ fn data_actdp(data: u32) -> u32 {
 /// The IPv4 entry's words: tuple 1-3, ib2 4, new tuple 5-7, hop 8, data 10,
 /// then the MAC info from 11; an IPv6 one's: tuple 1-9, data 10, ib2 11, the
 /// MAC info from 12. The MAC info: vlan1 | etype << 16, dest MAC high, vlan2 |
-/// dest MAC low << 16, source MAC high (IPv6: SMAC index, PPPoE id), then for
-/// IPv4 PPPoE id | source MAC low << 16; the meter word last (16).
+/// dest MAC low << 16, source MAC high (IPv6: SMAC index, `PPPoE` id), then for
+/// IPv4 `PPPoE` id | source MAC low << 16; the meter word last (16).
 const W4_IB2: usize = 4;
 const W4_NEW: usize = 5;
 const W4_HOP: usize = 8;
@@ -152,7 +152,7 @@ const SOE_ETYPE: u32 = 0x72a1;
 /// Hop 0 in the top bits of either version's hop word: a tunnel's headers off
 const HOP0_STRIP: u32 = 7;
 /// The word after a DS-Lite entry's IB2 holds the outer traffic class and flow
-/// label, as bytes: flow_label[3], then the priority (the class's top nibble)
+/// label, as bytes: `flow_label`[3], then the priority (the class's top nibble)
 const W4_DSLITE_FLOW: usize = 5;
 /// The update memory's selects: source MACs, the IPv6 and the IPv4 shrink
 /// table. A 6RD or DS-Lite entry sent in the tunnel has its slot in the low
@@ -160,11 +160,11 @@ const W4_DSLITE_FLOW: usize = 5;
 const UPDMEM_SEL_SMAC: i32 = 0;
 const UPDMEM_SEL_IPV6: i32 = 1;
 const UPDMEM_SEL_IPV4: i32 = 2;
-/// Either PPE reads the update memory written through PPE1's UPDMEM_CTRL
+/// Either PPE reads the update memory written through PPE1's `UPDMEM_CTRL`
 /// window, the SMAC table and the shrink tables alike: Airoha's GPL driver
-/// writes both through PPE1's window only (arht_ppe.c, ppeSetUpdateMemCtrl), and
+/// writes both through PPE1's window only (`arht_ppe.c`, ppeSetUpdateMemCtrl), and
 /// mainline writes the SMAC table in PPE1's only and binds a WAN flow's IPv6
-/// entry on PPE2 with smac_id = port->id. OUR READING, not measured on
+/// entry on PPE2 with `smac_id` = port->id. OUR READING, not measured on
 /// silicon: a write through PPE2's window lands in its own storage, which no
 /// PPE reads.
 const UPDMEM_PPE: i32 = 0;
@@ -202,7 +202,7 @@ fn get16(b: &[u8], at: usize) -> u16 {
 }
 
 fn get32(b: &[u8], at: usize) -> u32 {
-    u32::from(get16(b, at)) << 16 | u32::from(get16(b, at + 2))
+    (u32::from(get16(b, at)) << 16) | u32::from(get16(b, at + 2))
 }
 
 fn put16(b: &mut [u8], at: usize, v: u16) {
@@ -244,14 +244,14 @@ impl Class {
 struct Flow {
     class: Class,
     udp: bool,
-    /// the tuple, as the entry's words from 1 on: class.key_words() of them
+    /// the tuple, as the entry's words from 1 on: `class.key_words()` of them
     key: [u32; 9],
     /// the IP header's offset
     l3: usize,
     /// 6RD and DS-Lite classes: the inner IP header's offset; `l3` otherwise
     inner: usize,
     l4proto: u8,
-    /// the L4 header's offset, for Ipv4Hnapt: the only one whose L4 header is
+    /// the L4 header's offset, for `Ipv4Hnapt`: the only one whose L4 header is
     /// rewritten
     l4: Option<usize>,
     /// the VLAN tags it arrived with, outermost first
@@ -377,7 +377,7 @@ impl Ppe {
         let enabled = if v6 { chk } else { chk >> 16 };
         (0..16).any(|i| {
             let listed = self.reg(PPE_IP_PROTO + i / 4 * 4).to_le_bytes()[i as usize % 4];
-            enabled >> i & 1 != 0 && listed == proto
+            (enabled >> i) & 1 != 0 && listed == proto
         })
     }
 
@@ -389,7 +389,7 @@ impl Ppe {
     /// Classify the frame; the CPU reason when it takes no flow class.
     ///
     /// A frame to a multicast MAC address is classified as any other: OUR
-    /// CHOICE. A broadcast, a fragment, IPv4 options, PPPoE and anything not IP
+    /// CHOICE. A broadcast, a fragment, IPv4 options, `PPPoE` and anything not IP
     /// take no class.
     fn classify(&self, f: &[u8]) -> Result<Flow, u32> {
         let no_class = Err(CRSN_UN_HIT);
@@ -527,7 +527,7 @@ impl Ppe {
 
     /// The indices of the bucket that the flow has in hash slot `slot` (0, 1).
     ///
-    /// That the hardware folds by the table size in PPE_TB_CFG is OUR READING.
+    /// That the hardware folds by the table size in `PPE_TB_CFG` is OUR READING.
     /// The DRAM slot is never searched.
     fn bucket(&self, fl: &Flow, slot: u32) -> Option<std::ops::Range<u32>> {
         let tb_cfg = self.reg(PPE_TB_CFG);
@@ -538,7 +538,7 @@ impl Ppe {
             // what this PPE searches: at most half of the SRAM's 16384 once the
             // driver has set up both PPEs (the NPU firmware sets PPE1's to all
             // of it, while PPE2 is off)
-            entries: 1024 << (tb_cfg >> 24 & 7),
+            entries: 1024 << ((tb_cfg >> 24) & 7),
         };
         let class = fl.class as u32;
         let base = ppe_hash(&cfg, self.n, slot, class, &fl.key, fl.l4proto);
@@ -619,19 +619,19 @@ impl Ppe {
         // which it ORs the egress port, and the frame can be refused. Whether the
         // hardware does this is not known.
         w[0] = IB1_STATE_UNBIND
-            | (fl.class as u32) << 25
+            | ((fl.class as u32) << 25)
             | if fl.udp { IB1_UDP } else { 0 }
             | IB1_UNBIND_ONE_PACKET
             | sec;
-        let n = fl.class.key_words();
-        w[1..=n].copy_from_slice(&fl.key[..n]);
-        let n = match fl.class {
+        let key_words = fl.class.key_words();
+        w[1..=key_words].copy_from_slice(&fl.key[..key_words]);
+        let l4_words = match fl.class {
             Class::Ipv4Hnapt => 4,
             Class::Ipv4Route => 1,
             _ => 0,
         };
         let l4 = f[fl.l3 + IP4_HLEN..].chunks_exact(4);
-        for (word, octets) in w[W4_IB2..][..n].iter_mut().zip(l4) {
+        for (word, octets) in w[W4_IB2..][..l4_words].iter_mut().zip(l4) {
             *word = get32(octets, 0);
         }
         self.io.write_entry(idx, &w);
@@ -652,6 +652,8 @@ impl Ppe {
     ///
     /// That a DS-Lite strip takes exactly 40 bytes, and checks no outer address,
     /// is OUR GUESS.
+    // one entry's bits, each looked at once and in the order the frame changes
+    #[allow(clippy::cognitive_complexity)]
     fn forward(
         &self,
         w: &Entry,
@@ -675,7 +677,7 @@ impl Ppe {
         let ttl = w[0] & IB1_BIND_TTL != 0;
         let decap = w[0] & IB1_BIND_DECAP != 0;
         let (sixrd, dslite) = (class == Class::Ipv6In4, class == Class::Ipv4Dslite);
-        let vlans = (w[0] >> 16 & 0xf) as usize;
+        let vlans = ((w[0] >> 16) & 0xf) as usize;
         let mut pse = ib2_pse_port(ib2);
 
         if w[0] & IB1_BIND_PPPOE != 0 {
@@ -787,7 +789,7 @@ impl Ppe {
                 }
                 // the egress the NPU forwards to, kept in the meter word's
                 // tunnel MTU field
-                pse = meter >> 21 & 0xf;
+                pse = (meter >> 21) & 0xf;
             }
         }
         if !matches!(
@@ -820,7 +822,7 @@ impl Ppe {
             put32(out, ETH_ALEN, l2[3]);
             put16(out, ETH_ALEN + 4, (l2[4] >> 16) as u16);
         } else {
-            let smac = l2[3] >> 16 & 0x1f;
+            let smac = (l2[3] >> 16) & 0x1f;
             if smac == SMAC_KEEP {
                 out[ETH_ALEN..2 * ETH_ALEN].copy_from_slice(&f[ETH_ALEN..2 * ETH_ALEN]);
             } else {
@@ -837,7 +839,7 @@ impl Ppe {
         // the inner ones, but VPM is the outer tag's: nothing says that an inner
         // tag is 802.1ad. THE MODEL'S ASSUMPTION: it leaves as 802.1Q
         let first_8021ad =
-            w[0] >> 20 & 3 == 2 && !tun.is_some_and(|slot| self.io.tun_inner_eth(slot));
+            (w[0] >> 20) & 3 == 2 && !tun.is_some_and(|slot| self.io.tun_inner_eth(slot));
         for i in 0..vlans {
             let mut tci = l2[2 * i] as u16;
             if keep_pcp {
@@ -954,8 +956,8 @@ impl Ppe {
         }
         fwd.index = idx;
         fwd.pse_port = pse;
-        fwd.chan = data >> 11 & 0x1f;
-        fwd.qid = data >> 8 & 7;
+        fwd.chan = (data >> 11) & 0x1f;
+        fwd.qid = (data >> 8) & 7;
         fwd.nbq = if pse == ib2_pse_port(ib2) { ib2 } else { mtu } & 0x1f;
         fwd.tag = if tagged_out || soe { l2[0] >> 16 } else { 0 };
         fwd.soe = soe;
@@ -966,7 +968,7 @@ impl Ppe {
         fwd.meter = [
             (data >> 16) as u8,
             (meter & 0x1f) as u8,
-            (meter >> 5 & 0xf) as u8,
+            ((meter >> 5) & 0xf) as u8,
         ];
         Verdict::Forward(fwd)
     }
@@ -1179,7 +1181,9 @@ mod c {
         pub fn write_entry(&self, idx: u32, w: &Entry) {
             let mut w = *w;
             // SAFETY: see above
-            unsafe { (self.entry)(self.opaque, idx, w.as_mut_ptr(), true) };
+            unsafe {
+                (self.entry)(self.opaque, idx, w.as_mut_ptr(), true);
+            }
         }
 
         pub fn update_memory(&self, sel: i32, line: u32, word: i32) -> u32 {
@@ -1198,7 +1202,7 @@ mod c {
             self.ext().is_some_and(|e| e.pcp_tci.is_some())
         }
 
-        /// The TCI of a tag that an entry with IB2_PCP puts on
+        /// The TCI of a tag that an entry with `IB2_PCP` puts on
         pub fn pcp_tci(&self, tci: u16, rx: u16) -> u16 {
             match self.ext().and_then(|e| e.pcp_tci) {
                 // SAFETY: see above

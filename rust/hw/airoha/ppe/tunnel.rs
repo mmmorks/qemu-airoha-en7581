@@ -10,17 +10,17 @@
 //! Receiving is OUR READING throughout. The values are those of Airoha's own
 //! driver for the chip, which the stock firmware contains; it was never seen to
 //! strip with them. On the hardware a driver wrote slots 1 to 3 with them at
-//! start and its last command finished (CMD_START below); whether the table has
+//! start and its last command finished (`CMD_START` below); whether the table has
 //! these slots is not known, and no entry that strips and no stripped frame was
 //! ever seen there.
 //!
 //! Modelled: GRE around IPv4, and gretap and VXLAN around IPv4 or IPv6, all
 //! over IPv4: sent, with no outer tag or an 802.1Q or 802.1ad one, and received,
 //! for a second pass through a PPE; received, GRE may be around IPv6 too. What a
-//! received packet must look like stands at Table::decap().
+//! received packet must look like stands at `Table::decap()`.
 //!
 //! Refused, and logged with -d unimp (airoha-tunnel.c):
-//!  - L2TP, and PPPoE under a tunnel
+//!  - L2TP, and `PPPoE` under a tunnel
 //!  - a command of a form the stock firmware never gave
 //!  - a slot not written whole
 //!  - a slot to send with that has a header list or tag kind the stock firmware
@@ -37,7 +37,7 @@
 //!    special tag is not that of the slot's tunnel
 //!
 //! An extension can add what is refused, but for the commands and the 6RD entry
-//! (AirohaPpeExt, airoha-ppe.h).
+//! (`AirohaPpeExt`, airoha-ppe.h).
 //!
 //! The C side is airoha-tunnel.h, whose table is written out again here, by
 //! hand: a change to one is a change to both. All that is unsafe is in `c` and
@@ -108,7 +108,7 @@ const HOP6_SMAC: u32 = 0x1f << 16;
 const HOPS_STRIP: u32 = 7 << 9;
 /// A 6RD entry's word 15
 const SIXRD_DF: u32 = 1 << 22;
-const SIXRD_UNSEEN: u32 = 1 << 23 | 1 << 21;
+const SIXRD_UNSEEN: u32 = (1 << 23) | (1 << 21);
 
 /// OUR READING: mainline has a tunnel number of these six bits. Stock uses slots
 /// 0x20 and up only. THE MODEL'S ASSUMPTION: the lower ones are no different
@@ -154,7 +154,7 @@ impl Kind {
     }
 }
 
-/// AirohaTunSlot
+/// `AirohaTunSlot`
 #[repr(C)]
 struct Slot {
     w: [Part; PARTS],
@@ -330,7 +330,7 @@ impl Slot {
 /// and an identification in the slot (stock puts the first packet's there) has
 /// no effect.
 fn put_ipv4(b: &mut [u8], ip: &Part, id: u16, proto: u8, ip_len: u16) {
-    put16(b, 0, 0x4500 | (ip[0] >> 16 & 0xff) as u16);
+    put16(b, 0, 0x4500 | ((ip[0] >> 16) & 0xff) as u16);
     put16(b, 2, ip_len);
     put16(b, 4, id);
     put16(b, 6, 0);
@@ -396,7 +396,7 @@ fn strip_len(kind: Kind, ip: &[u8]) -> Result<usize, Refusal> {
     }
 }
 
-/// AirohaTunTable. A slot's number is below 64, or it is a panic
+/// `AirohaTunTable`. A slot's number is below 64, or it is a panic
 #[repr(C)]
 pub struct Table {
     slot: [Slot; SLOTS],
@@ -421,8 +421,8 @@ impl Table {
     /// Carry out the command `cmd` with the data registers' `data`, in the order
     /// of the octets on the wire. Returns what the command register reads then
     fn command(&mut self, data: Part, cmd: u32) -> u32 {
-        let part = (cmd >> 16 & 7) as usize;
-        let slot = (cmd >> 8 & 0x3f) as usize;
+        let part = ((cmd >> 16) & 7) as usize;
+        let slot = ((cmd >> 8) & 0x3f) as usize;
 
         if cmd & !CMD_FIELDS != CMD_START | CMD_WRITE || part >= PARTS {
             c::log_command(cmd);
@@ -460,7 +460,7 @@ impl Table {
                 _ => 0,
             };
             // the entry says which outer tag there is, for these two as well
-            if kind != Kind::Gre && w[0] >> 20 & 3 != vpm {
+            if kind != Kind::Gre && (w[0] >> 20) & 3 != vpm {
                 return Err(c"an outer tag that is not the entry's");
             }
             Ok(())
@@ -517,7 +517,7 @@ impl Table {
     /// packet stay. What the hardware does with IPv4 options, a fragment, a
     /// frame cut short, a UDP length or VXLAN flags out of the ordinary, GRE with
     /// a flag, or a packet that is not what the slot lists is not known:
-    /// strip_len() refuses them.
+    /// `strip_len()` refuses them.
     fn decap(&self, slot: u32, f: &[u8], l3: usize, out: &mut [u8]) -> Option<usize> {
         let mut strip = || {
             let kind = self.slot(slot).strips()?;
@@ -584,7 +584,7 @@ mod c {
 // where an extension's function may stand instead. In each, `t` is a table that
 // nothing else refers to during the call.
 
-/// AIROHA_TUN_DATA(0), as an index of a word
+/// `AIROHA_TUN_DATA(0)`, as an index of a word
 const DATA0: usize = 0x208c / 4;
 
 /// # Safety
@@ -607,7 +607,9 @@ pub unsafe extern "C" fn airoha_tunnel_read(t: *const Table, slot: u32, words: *
         return false;
     };
     // SAFETY: the caller's
-    unsafe { words.cast::<[Part; PARTS]>().write(s.w) };
+    unsafe {
+        words.cast::<[Part; PARTS]>().write(s.w);
+    }
     true
 }
 
@@ -687,6 +689,8 @@ pub unsafe extern "C" fn airoha_tunnel_decap(
         return -1;
     };
     // SAFETY: the caller's
-    unsafe { olen.write(n) };
+    unsafe {
+        olen.write(n);
+    }
     0
 }

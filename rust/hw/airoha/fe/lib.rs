@@ -1,6 +1,6 @@
 // Copyright (C) 2026 The qemu-airoha-en7581 authors
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The EN7581 frame engine (FE and two QDMAs), as the Linux airoha_eth driver uses
+//! The EN7581 frame engine (FE and two QDMAs), as the Linux `airoha_eth` driver uses
 //! it, for -M virt.
 //!
 //! Except where a comment says MEASURED, the model is OUR READING of the hardware
@@ -20,7 +20,7 @@
 //!  - the NPU as its mailbox: a table of the real firmware's effect on the FE
 //!    (airoha-npu-fw.h) and fixed replies, or, with the npu-live property, the
 //!    firmware itself in a sidecar process
-//!  - the IPsec engine's register window: it stores SAs and does no crypto
+//!  - the `IPsec` engine's register window: it stores SAs and does no crypto
 //!
 //! Properties (-global airoha-fe.<name>=): swp1 to swp4 give a switch port a netdev
 //! of its own; rtl8261n and gsw-hw-defaults are the switch's; npu-live and
@@ -75,7 +75,7 @@ use c::{AirohaGsw, AirohaPcs, Ptr};
 use regs::{Fe, MMIO_SIZE, SOE_SIZE};
 use world::{Device, Log, World, WIRE};
 
-/// The requester ID of the model's DMA (AIROHA_FE_DMA_RID, airoha-fe.h)
+/// The requester ID of the model's DMA (`AIROHA_FE_DMA_RID`, airoha-fe.h)
 const DMA: u16 = 0xafe0;
 /// The frame engine's interrupt lines, the NPU's and the switch's (airoha-fe.h)
 const NUM_IRQS: usize = 8 + 15 + 1;
@@ -149,10 +149,10 @@ pub struct AirohaFe {
     #[property(rename = "gsw-hw-defaults", default = false)]
     gsw_hw_defaults: bool,
     /// rtl8261n=off: nothing at the switch's MDIO 8, lan2's RTL8261N
-    /// (airoha_gsw_set_rtl8261n)
+    /// (`airoha_gsw_set_rtl8261n`)
     #[property(rename = "rtl8261n", default = true)]
     rtl8261n: bool,
-    /// san-probe=on: plant an overflow in Rust, a UBSan and an ASan report at the power-off
+    /// san-probe=on: plant an overflow in Rust, a `UBSan` and an `ASan` report at the power-off
     /// (airoha-fe.c)
     #[property(rename = "san-probe", default = false)]
     san_probe: bool,
@@ -271,17 +271,17 @@ impl World for Out<'_> {
         unsafe { airoha_fe_live_lost(self.dev.npu_live.0.get(), why.as_ptr()) }
     }
 
-    /// Not log_mask_ln!(): QEMU 11.2.0's rust_fwrite() returns 0 when it wrote, which
+    /// Not `log_mask_ln!()`: QEMU 11.2.0's `rust_fwrite()` returns 0 when it wrote, which
     /// Rust takes for a failure, so a line ends after its first piece. This is one
     /// piece.
     fn log(&mut self, kind: Log, line: &str) {
         let mask = match kind {
             Log::GuestError => util::log::Log::GuestError as u32,
             Log::Unimp => util::log::Log::Unimp as u32,
-            Log::Trace => util::bindings::LOG_TRACE as u32,
+            Log::Trace => util::bindings::LOG_TRACE,
         };
         // SAFETY: an integer, read as log_mask_ln!() reads it
-        if unsafe { util::bindings::qemu_loglevel } as u32 & mask != 0 {
+        if unsafe { util::bindings::qemu_loglevel } & mask != 0 {
             if let Some(mut log) = LogGuard::new() {
                 _ = log.write(format!("{line}\n").as_bytes());
             }
@@ -295,7 +295,7 @@ impl Device for AirohaFe {
     unsafe fn enter<R>(opaque: *mut c_void, f: impl FnOnce(&mut Out<'_>) -> R) -> R {
         // SAFETY: the caller's: Out::opaque() made it from a device in use
         let dev = unsafe { &*opaque.cast::<Self>() };
-        dev.enter(f)
+        dev.with_io(f)
     }
 }
 
@@ -392,7 +392,7 @@ impl AirohaFe {
         }
     }
 
-    fn enter<R>(&self, f: impl FnOnce(&mut Out<'_>) -> R) -> R {
+    fn with_io<R>(&self, f: impl FnOnce(&mut Out<'_>) -> R) -> R {
         let io = &mut Io::enter();
         f(&mut Out { dev: self, io })
     }
@@ -412,23 +412,29 @@ impl AirohaFe {
         );
         // SAFETY: a line of this device, which stays
         let gsw = unsafe { airoha_gsw_new(self.irqs[GSW_IRQ].as_ptr()) };
-        self.enter(|w| {
+        self.with_io(|w| {
             let mut s = w.state();
             s.gsw = Ptr(gsw);
             s.gsw_hw_defaults = self.gsw_hw_defaults;
         });
-        if self.gsw_hw_defaults && !self.enter(|w| c::gsw_set_ext(w)) {
+        if self.gsw_hw_defaults && !self.with_io(|w| c::gsw_set_ext(w)) {
             // SAFETY: it only says so, and ends QEMU
-            unsafe { airoha_fe_no_hw_defaults() };
+            unsafe {
+                airoha_fe_no_hw_defaults();
+            }
         }
         if self.rtl8261n {
             // SAFETY: the switch made above
-            unsafe { airoha_gsw_set_rtl8261n(gsw) };
+            unsafe {
+                airoha_gsw_set_rtl8261n(gsw);
+            }
         }
         self.pon_clock.open(self, Self::pon_clock_tick);
         self.swp_realize();
         // SAFETY: the device stays until QEMU exits
-        unsafe { airoha_fe_at_power_off(ptr::from_ref(self).cast(), self.san_probe) };
+        unsafe {
+            airoha_fe_at_power_off(ptr::from_ref(self).cast(), self.san_probe);
+        }
         if !self.npu_live.0.get().is_null() {
             self.live_start();
         }
@@ -495,31 +501,31 @@ impl AirohaFe {
             }
         };
         *self.pipes.borrow_mut() = Some(pipes);
-        self.enter(|w| w.state().npu.live = true);
+        self.with_io(|w| w.state().npu.live = true);
     }
 
     fn read(&self, off: hwaddr, _size: u32) -> u64 {
-        self.enter(|w| regs::read(w, off as usize)).into()
+        self.with_io(|w| regs::read(w, off as usize)).into()
     }
 
     fn write(&self, off: hwaddr, val: u64, _size: u32) {
-        self.enter(|w| regs::write(w, off as usize, val as u32));
+        self.with_io(|w| regs::write(w, off as usize, val as u32));
     }
 
     fn npu_read(&self, off: hwaddr, size: u32) -> u64 {
-        self.enter(|w| w.state().npu.read(off as usize, size as usize))
+        self.with_io(|w| w.state().npu.read(off as usize, size as usize))
     }
 
     fn npu_write(&self, off: hwaddr, val: u64, size: u32) {
-        self.enter(|w| npu::write(w, off as usize, val, size as usize));
+        self.with_io(|w| npu::write(w, off as usize, val, size as usize));
     }
 
     fn soe_read(&self, off: hwaddr, _size: u32) -> u64 {
-        self.enter(|w| w.state().soe_read(off as usize)).into()
+        self.with_io(|w| w.state().soe_read(off as usize)).into()
     }
 
     fn soe_write(&self, off: hwaddr, val: u64, _size: u32) {
-        self.enter(|w| w.state().soe_write(off as usize, val as u32));
+        self.with_io(|w| w.state().soe_write(off as usize, val as u32));
     }
 }
 
@@ -565,7 +571,7 @@ pub unsafe extern "C" fn airoha_fe_parts(dev: *const AirohaFe) -> AirohaFeParts 
     let dev = unsafe { &*dev };
     AirohaFeParts {
         npu_firmware_name: dev.npu_firmware_name.0.get(),
-        gsw: dev.enter(|w| w.state().gsw.0),
+        gsw: dev.with_io(|w| w.state().gsw.0),
     }
 }
 
@@ -581,7 +587,7 @@ pub unsafe extern "C" fn airoha_fe_attach(
 ) {
     // SAFETY: the caller's
     let dev = unsafe { &*dev };
-    dev.enter(|w| {
+    dev.with_io(|w| {
         let mut s = w.state();
         s.npu.base = npu_base;
         s.pcs = Ptr(pcs);
@@ -613,7 +619,7 @@ pub struct AirohaFeDmaFaults {
 pub unsafe extern "C" fn airoha_fe_dma_faults(dev: *const AirohaFe) -> AirohaFeDmaFaults {
     // SAFETY: the caller's
     let dev = unsafe { &*dev };
-    dev.enter(|w| {
+    dev.with_io(|w| {
         let s = w.state();
         let first = s.dma_first;
         AirohaFeDmaFaults {

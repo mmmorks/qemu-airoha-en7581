@@ -28,7 +28,7 @@ pub const SIZE: usize = 0x20000;
 const SCU_LINE_SEL: usize = 0x070;
 const LINE_SEL_GPON: u32 = 0x00;
 const LINE_SEL_XGS: u32 = 0x0a;
-/// What OpenWrt's pon_pcs leaves there, neither line, so a driver that selects
+/// What `OpenWrt`'s `pon_pcs` leaves there, neither line, so a driver that selects
 /// none never synchronises
 const LINE_SEL_STALE: u32 = 0x12;
 const SCU_PF_LATCH: usize = 0x084;
@@ -62,7 +62,7 @@ const LG_CNT_FEC_LATCH: u32 = 1 << 0;
 const LG_CNT_FEC_RESTART: u32 = 1 << 1;
 const LG_CNT_BIP_LATCH: u32 = 1 << 2;
 const LG_CNT_BIP_RESTART: u32 = 1 << 3;
-/// The FEC group, up to LG_FEC_LAST: bytes corrected, codewords corrected, not
+/// The FEC group, up to `LG_FEC_LAST`: bytes corrected, codewords corrected, not
 /// correctable, received, seconds with one not correctable
 const LG_FEC: usize = LINE + 0x238;
 const LG_FEC_LAST: usize = LINE + 0x248;
@@ -157,7 +157,7 @@ pub const G_SUPERFRAME: usize = GPON + 0x358;
 const G_CAP_MODE: usize = GPON + 0x37c;
 const G_CAP_FLUSH: usize = GPON + 0x380;
 const G_CAP_FLUSH_GO: u32 = 0x7;
-const G_CAP_EMPTY: u32 = 1 << 20 | 1 << 21;
+const G_CAP_EMPTY: u32 = (1 << 20) | (1 << 21);
 const G_SLEEP_CTRL: usize = GPON + 0x3a4;
 const G_SLEEP_LOAD: u32 = 1 << 30;
 
@@ -297,11 +297,11 @@ const LINE_SELECT1: u32 = 45; // pon-s-sel
 const LINE_SELECT2: u32 = 46; // pon-c-sel
 /// Undriven: the power and transmit-disable lines high, the selects low. OUR
 /// CHOICE: the board's pulls are not measured
-const PULL_HIGH: u64 = 1 << LINE_XGS_POWER | 1 << LINE_GPON_POWER | 1 << LINE_TX_OFF;
-/// The lines the SoC drives, which the board pulls
-const PULLED: u64 = PULL_HIGH | 1 << LINE_SELECT1 | 1 << LINE_SELECT2;
+const PULL_HIGH: u64 = (1 << LINE_XGS_POWER) | (1 << LINE_GPON_POWER) | (1 << LINE_TX_OFF);
+/// The lines the `SoC` drives, which the board pulls
+const PULLED: u64 = PULL_HIGH | (1 << LINE_SELECT1) | (1 << LINE_SELECT2);
 /// The optics drive their loss of signal
-const LOS: u64 = 1 << LINE_GPON_LOS | 1 << LINE_XGS_LOS;
+const LOS: u64 = (1 << LINE_GPON_LOS) | (1 << LINE_XGS_LOS);
 
 // the optics summary the fibre and optics ops reply with
 const OPT_GPON_POWER: u32 = 1 << 0;
@@ -345,7 +345,7 @@ impl Lines {
     }
 
     fn high(self, n: u32) -> bool {
-        self.0 >> n & 1 != 0
+        (self.0 >> n) & 1 != 0
     }
 
     pub fn tx_on(self) -> bool {
@@ -423,7 +423,7 @@ pub struct Gpon {
     /// Bit 0 valid, bit 1 encrypted
     pub ports: Vec<u8>,
     /// The key it decrypts under, and whether a key switch waits for its
-    /// superframe (G_KEY_AT)
+    /// superframe (`G_KEY_AT`)
     pub key: Block,
     pub key_armed: bool,
     pub gem: Vec<Gem>,
@@ -521,17 +521,17 @@ pub struct Pon {
     pub phy_irq_rises: u32,
     /// The GPON receiver's running BIP-8 error count
     pub g_bip: u32,
-    /// Its running FEC group (wire op 0x1b), in the order of LG_FEC
+    /// Its running FEC group (wire op 0x1b), in the order of `LG_FEC`
     pub g_fec: [u32; FEC_COUNTERS],
     /// The downstream GEM gate: the stand-in mode (wire op 0x1a), and the frames
     /// passed, then lost, as pon/gem.rs's Lost numbers why
     pub stand_in: bool,
     pub gate: [u32; 4],
     /// Downstream GPON PLOAMs the OLT holds until the guest writes a given
-    /// activation state (wire op 0x15 with DOWN_AT), in the order sent. The GPON
+    /// activation state (wire op 0x15 with `DOWN_AT`), in the order sent. The GPON
     /// MAC's block reset leaves them; the machine's does not.
     pub g_held: Vec<(u32, [u8; ploam::G_LEN])>,
-    /// The DMAs the guest's memory did not take (airoha_pon_dma_faults)
+    /// The DMAs the guest's memory did not take (`airoha_pon_dma_faults`)
     pub dma_faults: u32,
 }
 
@@ -650,7 +650,7 @@ impl Pon {
         }
     }
 
-    /// update()'s part in the state: the light the PHY hears, the interrupts and
+    /// `update()`'s part in the state: the light the PHY hears, the interrupts and
     /// the levels of the optics' loss of signal
     fn follow(&mut self, sel: u32, phy_held: bool, lines: Lines) -> (bool, Irqs, u64) {
         let phy = lines.phy_optic();
@@ -759,7 +759,7 @@ impl Pon {
     /// Count a guest access to the 10G MAC or the GPON MAC made while 0x834 bit
     /// 31 is held.
     ///
-    /// MEASURED: such an access reset the SoC (10G MAC) or timed out on the bus
+    /// MEASURED: such an access reset the `SoC` (10G MAC) or timed out on the bus
     /// (GPON MAC). Here it is only counted, for a test to fail on.
     fn check_held(&mut self, off: usize, write: bool) {
         if !self.gpon_in_reset() {
@@ -769,7 +769,7 @@ impl Pon {
             XGS => self.xgs_held = self.xgs_held.saturating_add(1),
             GPON => {
                 self.gpon_held = self.gpon_held.saturating_add(1);
-                self.gpon_held_last = (off - GPON) as u32 | u32::from(write) << 31;
+                self.gpon_held_last = (off - GPON) as u32 | (u32::from(write) << 31);
             }
             _ => {}
         }
@@ -798,7 +798,7 @@ impl Pon {
 
     /// The reset lines. 0x830 bit 0 holds the PHY: it loses sync and keeps its
     /// registers, OUR CHOICE. 0x834 bit 31 is the GPON MAC's block reset;
-    /// whether it holds the 10G MAC too is not known (check_held).
+    /// whether it holds the 10G MAC too is not known (`check_held`).
     fn write_scu(&mut self, off: usize, val: u32) {
         let val = match off {
             SCU_PF_LATCH => val & !PF_LATCH | self[off] & PF_LATCH & !val,
@@ -848,7 +848,7 @@ impl Pon {
     }
 
     /// A write to the GPON MAC, but for those words that send or that let a held
-    /// PLOAM in (write_gpon())
+    /// PLOAM in (`write_gpon()`)
     fn write_gpon(&mut self, off: usize, mut val: u32) {
         match off {
             G_IRQ_STATUS | G_ERR_LATCH0 | G_ERR_LATCH1 => {
@@ -857,7 +857,7 @@ impl Pon {
             }
             G_PORT_OP if val & G_PORT_GO != 0 => {
                 let entry =
-                    u8::from(val & G_PORT_VALID != 0) | u8::from(val & G_PORT_CRYPT != 0) << 1;
+                    u8::from(val & G_PORT_VALID != 0) | (u8::from(val & G_PORT_CRYPT != 0) << 1);
                 self.g.ports[val as usize % G_PORTS] = entry;
                 self[G_PORT_DONE] = 1 << 31;
             }
@@ -870,7 +870,7 @@ impl Pon {
             G_MIB_REQ => {
                 val |= G_MIB_DONE;
                 let gem = &mut self.g.gem[(val & G_MIB_PORT) as usize];
-                let v = gem::counter(gem, val >> 16 & 0x7, val & G_MIB_READ_CLEAR != 0);
+                let v = gem::counter(gem, (val >> 16) & 0x7, val & G_MIB_READ_CLEAR != 0);
                 self[G_MIB_HI] = (v >> 32) as u32;
                 self[G_MIB_LO] = v as u32;
             }
@@ -883,19 +883,19 @@ impl Pon {
                 self.g.index.fill(0);
             }
             G_INDEX => {
-                let entry = &mut self.g.index[(val >> 16 & 0xff) as usize];
+                let entry = &mut self.g.index[((val >> 16) & 0xff) as usize];
                 if val >> 31 != 0 {
                     *entry = (val & 0x1ff) as u16;
                 }
-                self[G_INDEX_STATUS] = 1 << 31 | u32::from(*entry);
+                self[G_INDEX_STATUS] = (1 << 31) | u32::from(*entry);
             }
             G_IF_STOP => val = stops(&G_STOPS, val),
             G_SLOT_UPPER => {
-                let slot = &mut self.g.upper[(val >> 16 & 0xf) as usize];
+                let slot = &mut self.g.upper[((val >> 16) & 0xf) as usize];
                 if val >> 31 != 0 {
-                    *slot = u32::from(val & G_SLOT_UPPER_VALID != 0) << 16 | val & 0xfff;
+                    *slot = (u32::from(val & G_SLOT_UPPER_VALID != 0) << 16) | val & 0xfff;
                 }
-                self[G_SLOT_UPPER_ENTRY] = 1 << 31 | *slot;
+                self[G_SLOT_UPPER_ENTRY] = (1 << 31) | *slot;
             }
             G_CAP_FLUSH => val = val & !G_CAP_FLUSH_GO | G_CAP_EMPTY,
             G_SLEEP_CTRL => val &= !G_SLEEP_LOAD,
@@ -906,7 +906,7 @@ impl Pon {
         self[off] = val;
     }
 
-    /// The same for the 10G MAC (write_xgs()).
+    /// The same for the 10G MAC (`write_xgs()`).
     ///
     /// The key-index word (0x318) reads 0, key set A for PLOAM and OMCI: OUR
     /// CHOICE.
@@ -923,42 +923,42 @@ impl Pon {
                 return;
             }
             X_TCONT_OP => {
-                let slot = &mut self.x.slots[(val >> 20 & 0x1f) as usize];
+                let slot = &mut self.x.slots[((val >> 20) & 0x1f) as usize];
                 if val >> 31 != 0 {
                     *slot = val & (1 << 16) | val & 0x3fff;
                 }
-                self[X_TCONT_RESULT] = 1 << 31 | *slot;
+                self[X_TCONT_RESULT] = (1 << 31) | *slot;
             }
             X_INDEX_CLEAR if val & 1 != 0 => {
                 self.x.index.fill(0);
                 val |= 1 << 8;
             }
             X_INDEX => {
-                let entry = &mut self.x.index[(val >> 16 & 0x7ff) as usize];
+                let entry = &mut self.x.index[((val >> 16) & 0x7ff) as usize];
                 if val >> 31 != 0 {
                     *entry = (val & 0x1ff) as u16;
                 }
-                self[X_INDEX_STATUS] = 1 << 31 | u32::from(*entry);
+                self[X_INDEX_STATUS] = (1 << 31) | u32::from(*entry);
             }
             X_PORT_OP => {
                 let port = &mut self.x.ports[(val & 0xffff) as usize];
                 if val >> 31 != 0 {
-                    *port = (val >> 16 & 0x7) as u8;
+                    *port = ((val >> 16) & 0x7) as u8;
                 }
-                self[X_PORT_RESULT] = 1 << 31 | u32::from(*port);
+                self[X_PORT_RESULT] = (1 << 31) | u32::from(*port);
             }
             X_KEY_START if val & 0x1f != 0 => keys::derive::<A>(self, val),
             // the start bit drops once done, so the read-modify-write before each
             // counter read does not clear them all again
             X_MIB_CTRL if val & 1 != 0 => {
-                val = val & !1 | 1 << 8;
+                val = val & !1 | (1 << 8);
                 self.x.gem.fill([0; 4]);
             }
             X_MIB_REQ => {
                 val |= 1 << 31;
                 let clear = self[X_MIB_CTRL] & X_MIB_READ_CLEAR != 0;
                 let gem = &mut self.x.gem[(val & 0xffff) as usize];
-                let v = gem::counter(gem, val >> 16 & 0x3, clear);
+                let v = gem::counter(gem, (val >> 16) & 0x3, clear);
                 self[X_MIB_HI] = (v >> 32) as u32;
                 self[X_MIB_LO] = v as u32;
             }
@@ -1001,7 +1001,7 @@ impl Pon {
 /// the interrupt lines.
 ///
 /// Each line's events latch in its own mode only. The PHY line is high while
-/// either line's event word ANDed with its mask is not 0. MEASURED for GPON,
+/// either line's event word `ANDed` with its mask is not 0. MEASURED for GPON,
 /// both ways; for XGS-PON, and for a mask cleared over a latched event, it is
 /// OUR READING. That both lines' words drive it whatever line is selected is OUR
 /// CHOICE. XGS-PON needs the framer's run word written 3; that it resets to 0 is

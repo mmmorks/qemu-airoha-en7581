@@ -6,7 +6,7 @@
 //!
 //! Upstream, a frame GDM2 sends waits in the queue of its T-CONT (its TX
 //! message's channel) for the grants of the OLT's bandwidth map, which the PON
-//! model hands out once per PON frame (airoha_pon_tcont_grant: only in O5, to an
+//! model hands out once per PON frame (`airoha_pon_tcont_grant`: only in O5, to an
 //! Alloc-ID the MAC holds). Each PON frame the grant clock releases, from the
 //! head, the frames that start within the T-CONT's grant and within its egress
 //! meter, the trTCM store QDMA1 (the PON's QDMA) keeps for its channel: the peak
@@ -17,7 +17,7 @@
 //! and only then does GDM2's MIB and the MAC's GEM port count it. The hardware
 //! holds what it is not granted: a full queue holds its TX ring back (the frame
 //! stays on the ring, not done), and a frame the PPE forwards finds no ring to
-//! hold back, so a full queue loses it. A channel release (FE_GDM2_CHN_RLS, unless
+//! hold back, so a full queue loses it. A channel release (`FE_GDM2_CHN_RLS`, unless
 //! op 0x1b holds it) empties the channel's queue: what the driver's T-CONT close
 //! and retire-all do at a de-allocation, a Deactivate or Disable Serial Number. In
 //! the stand-in mode (the PON model's op 0x1a) and with no PON model nothing
@@ -104,7 +104,7 @@ pub fn tx(w: &mut impl World, msg: &[u32; 4], len: usize) -> (usize, u8) {
     let framed = c::pon_gem_tx(w, port, &mut buf[WIRE_HDR_LEN..], len);
     w.state().put_buf(buf);
     match framed {
-        Some(len) => (len, PON_FRAMED),
+        Some(framed_len) => (framed_len, PON_FRAMED),
         None => (len, 0),
     }
 }
@@ -123,7 +123,7 @@ impl Fe {
     /// (commit 0, peak 1).
     fn egress_meter(&self, ch: usize) -> Option<Meter> {
         [1, 0].into_iter().find_map(|peak| {
-            self.meter(QDMA, EGRESS, |kind| kind << 12 | ch << 1 | peak)
+            self.meter(QDMA, EGRESS, |kind| (kind << 12) | (ch << 1) | peak)
                 .filter(|m| !m.frames)
         })
     }
@@ -139,7 +139,7 @@ impl Fe {
         len: usize,
         now: i64,
     ) -> Option<(&mut Bucket, f64)> {
-        let m = self.meter(q, INGRESS, |kind| kind << 12 | g << 10 | idx)?;
+        let m = self.meter(q, INGRESS, |kind| (kind << 12) | (g << 10) | idx)?;
         let b = &mut self.ing_meter[q][g][idx];
         b.tokens = if b.refill_ns != 0 {
             m.fill(b.tokens, now - b.refill_ns)
@@ -152,7 +152,7 @@ impl Fe {
 
     /// Does RX ring `ring`'s meter let a frame of `len` octets the FE sends to QDMA
     /// `q`'s CPU through? In rate-limit mode group 0's meter n polices RX ring n
-    /// (airoha_qdma_set_rx_meter), and a frame it has too few tokens for never
+    /// (`airoha_qdma_set_rx_meter`), and a frame it has too few tokens for never
     /// reaches a descriptor (measured on the box: the CDM's drop counter of the
     /// ring counts it, at little CPU cost).
     pub fn ring_meter(&mut self, q: usize, ring: usize, len: usize, now: i64) -> bool {
@@ -170,7 +170,7 @@ impl Fe {
     }
 
     /// Does QDMA `q`'s ingress metering let a frame of `len` octets the PPE
-    /// forwards with PSE_QOS through? It passes the meter of each group its entry
+    /// forwards with `PSE_QOS` through? It passes the meter of each group its entry
     /// selects (`meter`): in rate-limit mode, a bucket of 2^shift octets, or frames
     /// for a packet meter, filled at the token rate as the egress ones are; a frame
     /// any of them has too few tokens for is dropped, and takes none from the

@@ -39,7 +39,7 @@ pub trait World: Sized {
     /// What `Device::enter()` finds this device by
     fn opaque(&self) -> *mut c_void;
 
-    /// Guest memory. An error is QEMU's MemTxResult; `buf` then has what could be
+    /// Guest memory. An error is QEMU's `MemTxResult`; `buf` then has what could be
     /// read, and zeros or what was there for the rest
     fn dma_read(&mut self, addr: u64, buf: &mut [u8]) -> Result<(), u32>;
     fn dma_write(&mut self, addr: u64, data: &[u8]) -> Result<(), u32>;

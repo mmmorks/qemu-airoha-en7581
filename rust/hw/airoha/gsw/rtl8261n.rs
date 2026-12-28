@@ -2,26 +2,26 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! lan2's RTL8261N: MDIO 8, clause 45, its reset GPIO 27 (active low), as the
 //! box's DT has it. The registers are the realtek driver's
-//! (drivers/net/phy/realtek/realtek_main.c, phy_patch_rtl826x.c) and phylib's
+//! (`drivers/net/phy/realtek/realtek_main.c`, `phy_patch_rtl826x.c`) and phylib's
 //! clause 45 helpers' (phy-c45.c). Nothing here is QEMU's.
 //!
 //! What the driver needs of it, in the order it asks:
 //!  - the ID scan and the match: PMA's devices in package and PHY ID (and its
 //!    package ID, the match's fallback), VEND1's package model 0x8261 and a
 //!    version whose VARIANT picks rtl8261n.bin (VERSION).
-//!  - the abilities (genphy_c45_pma_read_abilities): AN able; 10G, 5G, 2.5G,
+//!  - the abilities (`genphy_c45_pma_read_abilities`): AN able; 10G, 5G, 2.5G,
 //!    1000 and 100 BASE-T.
-//!  - config_init's patch, rtl8261n.bin's 1437 ops: every word is memory but
+//!  - `config_init`'s patch, rtl8261n.bin's 1437 ops: every word is memory but
 //!    the identity and status words below, and the firmware's four polls are
 //!    met: VEND2 0xb800 bit 6 follows the patch request 0xb820 bit 4, and
 //!    0xa600's low byte is 1 while 0xa4a0 bit 10 holds the PHY off, 3 (a
 //!    GUESS) otherwise. A release of the patch request (bit 4 from 1 to 0) is
 //!    the patch loaded.
-//!  - the SerDes behind VEND1 0x141-0x143: a command written to 0x143 with
+//!  - the `SerDes` behind VEND1 0x141-0x143: a command written to 0x143 with
 //!    bit 15 reads its page (5:0) and register (10:6) into 0x142, or with bit
 //!    11 writes 0x141 into it, and is done at once (bit 15 reads 0). Its
 //!    registers are memory, but the link word (page 5, register 0) whose bit
-//!    12 reads 1 once the patch is loaded, so the driver's SerDes reset work
+//!    12 reads 1 once the patch is loaded, so the driver's `SerDes` reset work
 //!    stops at its first poll. The model counts those polls for the wire.
 //!  - a link: a partner of some speed plugged in from the wire (op 0x0e,
 //!    flags 8); the link is up while one is, the PHY is out of reset, AN is
@@ -36,13 +36,13 @@
 //!    reset nor its PHY reset bit reaches it: it is on the board, not in the
 //!    switch.
 //!  - its USXGMII side, to GDM4's PCS (pcs/lib.rs): up while it is out of
-//!    reset with its patch loaded, the SerDes link word's condition, and
-//!    carrying the line's link and rate (Xphy::usxgmii).
+//!    reset with its patch loaded, the `SerDes` link word's condition, and
+//!    carrying the line's link and rate (`Xphy::usxgmii`).
 //!
 //! Clause 22 cycles to MDIO 8 read all ones (a GUESS: the driver uses none).
 //!
 //! Not modelled: interrupts (the box's DT gives it none: phylib polls), the
-//! forced (non-AN) speeds, EEE, WoL, the LEDs, the USXGMII side's own AN
+//! forced (non-AN) speeds, EEE, `WoL`, the LEDs, the USXGMII side's own AN
 //! (the PCS model reads the line's state as its in-band word).
 
 use crate::phy::{Mmd, STAT1000_1000};
@@ -65,12 +65,12 @@ const C45_STAT2: u16 = 0x08;
 const C45_PKGID1: u16 = 0x0e;
 const C45_PKGID2: u16 = 0x0f;
 const STAT1_LSTATUS: u16 = 1 << 2;
-/// RTL_8261N, the ID the driver matches (the box binds "RTL8261N 10Gbps PHY")
+/// `RTL_8261N`, the ID the driver matches (the box binds "RTL8261N 10Gbps PHY")
 const ID1: u16 = 0x001c;
 const ID2: u16 = 0xcaf3;
 /// PMA, PCS and AN; VEND1 and VEND2 (devices 30 and 31): a GUESS
-const DEVS1: u16 = 1 << PMA | 1 << PCS | 1 << AN;
-const DEVS2: u16 = 1 << 14 | 1 << 15;
+const DEVS1: u16 = (1 << PMA) | (1 << PCS) | (1 << AN);
+const DEVS2: u16 = (1 << 14) | (1 << 15);
 const PMA_CTRL1_LPOWER: u16 = 1 << 11;
 const PMA_STAT1_LPABLE: u16 = 1 << 1;
 /// 2: present; 9: the extended abilities register (1.11)
@@ -96,10 +96,10 @@ const AN_10GBT_LOC_REM_OK: u16 = 0x3000;
 const AN_10GBT_LP2_5G: u16 = 1 << 5;
 const AN_10GBT_LP5G: u16 = 1 << 6;
 const AN_10GBT_LP10G: u16 = 1 << 11;
-/// The realtek driver's VEND1 registers. RTL826X_VEND1_PKG_MODEL
+/// The realtek driver's VEND1 registers. `RTL826X_VEND1_PKG_MODEL`
 const PKG_MODEL: u16 = 0x103;
 const PKG_8261: u16 = 0x8261;
-/// RTL826X_VEND1_VERSION_ID: VARIANT (2:0) non-zero picks rtl8261n.bin, as on
+/// `RTL826X_VEND1_VERSION_ID`: VARIANT (2:0) non-zero picks rtl8261n.bin, as on
 /// the box; MODEL (15:6) not the RTL8261BE's 0x1140. The value: a GUESS
 const VERSION_ID: u16 = 0x104;
 const VERSION: u16 = 0x0001;
@@ -108,7 +108,7 @@ const SDS_RDATA: u16 = 0x142;
 const SDS_CMD: u16 = 0x143;
 const SDS_CMD_BUSY: u16 = 1 << 15;
 const SDS_CMD_WRITE: u16 = 1 << 11;
-/// RTL826X_SDS_PAGE_LINK, and register 0
+/// `RTL826X_SDS_PAGE_LINK`, and register 0
 const SDS_LINK: (u8, u16) = (0x05, 0);
 const SDS_LINK_UP: u16 = 1 << 12;
 /// The VEND2 words rtl8261n.bin's four polls read (its ops 2, 1256, 1259 and
@@ -121,12 +121,12 @@ const PATCH_RDY: u16 = 1 << 6;
 /// Bit 10: the PHY held off
 const LAN_OFF_WORD: u16 = 0xa4a0;
 const LAN_OFF: u16 = 1 << 10;
-/// 7:0: 1 held off, else LAN_ON
+/// 7:0: 1 held off, else `LAN_ON`
 const STATE: u16 = 0xa600;
 const STATE_LAN_OFF: u16 = 1;
 /// A GUESS: the polls ask only "not 1"
 const STATE_LAN_ON: u16 = 3;
-/// RTL822X_VND2_C22_REG(MII_STAT1000)
+/// `RTL822X_VND2_C22_REG(MII_STAT1000)`
 const STAT1000: u16 = 0xa414;
 
 /// `bits` if `on`
@@ -145,14 +145,14 @@ pub struct Xphy {
     /// reset assertions since the machine started
     resets: u32,
     mmd: Mmd,
-    /// the SerDes, by page and register
+    /// the `SerDes`, by page and register
     sds: Mmd,
     c45_addr: [u16; 32],
     /// the patch request released since the reset
     patched: bool,
     /// the link partner's speed, 0 for none
     partner: u32,
-    /// reads of the SerDes link word, ever
+    /// reads of the `SerDes` link word, ever
     sds_link_reads: u32,
 }
 
@@ -252,7 +252,7 @@ impl Xphy {
                 }
             }
             (VEND1, SDS_CMD) if val & SDS_CMD_BUSY != 0 => {
-                let at @ (page, reg) = ((val & 0x3f) as u8, val >> 6 & 0x1f);
+                let at @ (page, reg) = ((val & 0x3f) as u8, (val >> 6) & 0x1f);
 
                 if val & SDS_CMD_WRITE != 0 {
                     self.sds.set(page, reg, self.mmd.get(VEND1, SDS_WDATA));
@@ -295,7 +295,7 @@ impl Xphy {
         }
     }
 
-    /// Plug in a partner of `speed`, or none for 0: airoha_gsw_link()'s answer
+    /// Plug in a partner of `speed`, or none for 0: `airoha_gsw_link()`'s answer
     pub fn plug(&mut self, speed: u32) -> [u32; 4] {
         self.partner = speed;
         [

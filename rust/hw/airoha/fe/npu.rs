@@ -1,18 +1,18 @@
 // Copyright (C) 2026 The qemu-airoha-en7581 authors
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The NPU (airoha_npu.c's window): its local SRAM, the boot, and the mailbox,
+//! The NPU (`airoha_npu.c`'s window): its local SRAM, the boot, and the mailbox,
 //! which a table of the real firmware's effect and fixed replies answer, or the
 //! firmware itself in a sidecar process (npu-live).
 //!
 //! Local SRAM is at 0, the boot, mailbox and watchdog registers past 0x305000.
-//! FLOW_STATS_SETUP puts the counters at STATS_OFF, where nothing else is.
+//! `FLOW_STATS_SETUP` puts the counters at `STATS_OFF`, where nothing else is.
 //!
-//! What HWNAT_INIT and HWNAT_DEINIT do to the frame engine is the real firmware's:
-//! linux-firmware's en7581_npu_rv32.bin was run under Unicorn on those requests,
+//! What `HWNAT_INIT` and `HWNAT_DEINIT` do to the frame engine is the real firmware's:
+//! linux-firmware's `en7581_npu_rv32.bin` was run under Unicorn on those requests,
 //! and its effect on each register it touches is in airoha-npu-fw.h, as new = (old
 //! & keep) | set or a copy of PPE1's register into PPE2's. The table holds from the
 //! state an FE reset leaves, PPE2's enable off (the firmware sizes the SRAM table
-//! by it, and enables PPE2 itself): HWNAT_INIT with PPE2 already on is logged as
+//! by it, and enables PPE2 itself): `HWNAT_INIT` with PPE2 already on is logged as
 //! unmodelled.
 //!
 //! The live NPU, the protocol to its sidecar: 16-byte frames, u8 op, u8 space, u8
@@ -34,7 +34,7 @@ pub const NPU_SIZE: usize = 0x31_3000;
 const BOOT_TRIGGER: usize = 0x30_6000;
 const BOOT_BASE0: usize = 0x30_6020;
 const MBOX_INT_STATUS: usize = 0x30_c000;
-/// CTRLn of core q's queue: its CTRL0-3 follow the previous core's
+/// `CTRLn` of core q's queue: its CTRL0-3 follow the previous core's
 const fn mbq_ctrl(q: usize, n: usize) -> usize {
     0x30_c030 + n * 4 + q * 16
 }
@@ -60,15 +60,15 @@ const PPE_HWNAT_INIT: u32 = 1;
 const PPE_HWNAT_DEINIT: u32 = 2;
 const PPE_API: u32 = 3;
 const PPE_FLOW_STATS_SETUP: u32 = 4;
-/// ... and PPE_API's
+/// ... and `PPE_API`'s
 const PPE2_SRAM_SET_ENTRY: u32 = 0;
 const PPE_SRAM_SET_ENTRY: u32 = 1;
 const PPE_SRAM_SET_VAL: u32 = 2;
 const PPE_SRAM_RESET_VAL: u32 = 3;
 
 const WLAN_GET_NPU_VERSION: u32 = 10;
-/// WLAN_FUNC_SET_WAIT_PKT_BUF_ADDR: the packet buffer base that releases core 7,
-/// the tunnel engine, from tr471_main_init. The firmware takes a base under
+/// `WLAN_FUNC_SET_WAIT_PKT_BUF_ADDR`: the packet buffer base that releases core 7,
+/// the tunnel engine, from `tr471_main_init`. The firmware takes a base under
 /// 0xc0000000.
 const WLAN_SET_PKT_BUF_ADDR: u32 = 8;
 const PKT_BUF_LIMIT: u32 = 0xc000_0000;
@@ -83,7 +83,7 @@ const FW_DATA_MAGIC: &[u8; 12] = b"AFE-NPU-DATA";
 const FW_CODE: usize = 2 << 20;
 const FW_DATA: usize = 256 << 10;
 
-/// The rows of airoha-npu-fw.h: AFE_NPU_FW_HWNAT_INIT, _DEINIT, and _COPY
+/// The rows of airoha-npu-fw.h: `AFE_NPU_FW_HWNAT_INIT`, _DEINIT, and _COPY
 const EFFECT_INIT: u8 = 0;
 const EFFECT_DEINIT: u8 = 1;
 const EFFECT_COPY: u32 = 0xffff_ffff;
@@ -102,7 +102,7 @@ pub struct Npu {
     pub msgs: u32,
     pub ppe_msgs: u32,
     pub last_ppe: u32,
-    /// the WLAN PKT_BUF_ADDR requests, and the last one's base
+    /// the WLAN `PKT_BUF_ADDR` requests, and the last one's base
     pub pkt_msgs: u32,
     pub pkt_buf: u32,
     /// npu-live is set
@@ -110,7 +110,7 @@ pub struct Npu {
     /// npu-live: the cores waiting for a frame, one bit each, as the sidecar last
     /// said
     pub live_cores: u32,
-    /// the entry PPE_SRAM_SET_ENTRY passed, until its PPE_SRAM_SET_VAL
+    /// the entry `PPE_SRAM_SET_ENTRY` passed, until its `PPE_SRAM_SET_VAL`
     entry: Option<Entry>,
     /// op 0x21: the mailbox answers nothing, and the requests it left
     pub held: bool,
@@ -143,7 +143,7 @@ fn put32(b: &mut [u8], off: usize, val: u32) {
 /// A little-endian value of 1, 2, 4 or 8 octets
 fn get(b: &[u8]) -> u64 {
     assert!(b.len().is_power_of_two() && b.len() <= 8);
-    b.iter().rev().fold(0, |v, b| v << 8 | u64::from(*b))
+    b.iter().rev().fold(0, |v, b| (v << 8) | u64::from(*b))
 }
 
 fn put(b: &mut [u8], val: u64) {
@@ -193,12 +193,12 @@ impl Npu {
         get32(&self.mem, off)
     }
 
-    /// Note a WLAN SET PKT_BUF_ADDR request (struct wlan_mbox_data: u32 ifindex:4,
-    /// func_type:4; u32 func_id; then the base) for the guest's check (op 0x20).
+    /// Note a WLAN SET `PKT_BUF_ADDR` request (struct `wlan_mbox_data`: u32 ifindex:4,
+    /// `func_type`:4; u32 `func_id`; then the base) for the guest's check (op 0x20).
     /// True when `msg` is one.
     fn pkt_buf_note(&mut self, msg: &[u8]) -> bool {
         if msg.len() < 12
-            || get32(msg, 0) >> 4 & 0xf != OP_SET
+            || (get32(msg, 0) >> 4) & 0xf != OP_SET
             || get32(msg, 4) != WLAN_SET_PKT_BUF_ADDR
         {
             return false;
@@ -209,15 +209,15 @@ impl Npu {
     }
 }
 
-/// The NPU's flow stats: struct airoha_foe_stats { bytes, packets } per entry
+/// The NPU's flow stats: struct `airoha_foe_stats` { bytes, packets } per entry
 pub fn count(npu: &mut Npu, idx: u32, bytes: u32) {
     // live, the counters are the firmware's, in its memory: its cores count the
     // frame when fe/rx.rs hands it to them (bridge())
     if npu.live || idx as usize >= STATS_ENTRIES {
         return;
     }
-    let at = STATS_OFF + idx as usize * 8;
-    for (at, n) in [(at, bytes), (at + 4, 1)] {
+    let entry = STATS_OFF + idx as usize * 8;
+    for (at, n) in [(entry, bytes), (entry + 4, 1)] {
         let sum = npu.rd(at).wrapping_add(n);
         put32(&mut npu.mem, at, sum);
     }
@@ -271,10 +271,10 @@ fn live_rw(w: &mut impl World, space: u8, addr: u32, size: usize, write: Option<
             }
             let old = regs::read(w, off);
             let Some(val) = write else {
-                return (old >> sh & mask).into();
+                return ((old >> sh) & mask).into();
             };
             let val = val as u32;
-            regs::write(w, off, old & !(mask << sh) | (val & mask) << sh);
+            regs::write(w, off, old & !(mask << sh) | ((val & mask) << sh));
         }
         LIVE_NPU => {
             let npu = &mut w.state().npu;
@@ -366,8 +366,8 @@ fn live_call(w: &mut impl World, what: Live, data: &[u8], keep: Keep) -> Ran {
         let (space, size, addr, val) = (f[1], f[2].into(), get32(&f, 4), get(&f[8..]));
         match f[0] {
             b'r' => {
-                let val = live_rw(w, space, addr, size, None);
-                if !w.live_write(&val.to_le_bytes()) {
+                let read = live_rw(w, space, addr, size, None);
+                if !w.live_write(&read.to_le_bytes()) {
                     w.live_lost(GONE);
                 }
             }
@@ -514,7 +514,7 @@ fn fw_apply(w: &mut impl World, req: u8) {
     }
 }
 
-/// A PPE request: struct ppe_mbox_data, func_id `id`; true when it succeeds.
+/// A PPE request: struct `ppe_mbox_data`, `func_id` `id`; true when it succeeds.
 fn ppe_request(w: &mut impl World, id: u32, msg: &mut [u8]) -> bool {
     match id {
         PPE_HWNAT_INIT => fw_apply(w, EFFECT_INIT),
@@ -562,14 +562,14 @@ fn ppe_api(w: &mut impl World, msg: &[u8]) -> bool {
 }
 
 /// A mailbox request on queue `q`, core `q`'s (CTRL0 the buffer, CTRL1 its length,
-/// CTRL3 the function and WAIT_RSP): answered at once while the firmware runs,
+/// CTRL3 the function and `WAIT_RSP`): answered at once while the firmware runs,
 /// never otherwise, as an NPU that did not boot, nor while op 0x21 holds it (every
 /// queue). Queue 0 is core 0's, queue 7 the tunnel engine's: live, its core answers
 /// it; replayed, nothing runs the engine, so it is answered DONE with the error
 /// status, and the driver's request fails at once rather than on its timeout. A
 /// request on another queue is not modelled and is answered nothing.
 ///
-/// HWNAT_INIT's and HWNAT_DEINIT's effect is the real firmware's
+/// `HWNAT_INIT`'s and `HWNAT_DEINIT`'s effect is the real firmware's
 /// (airoha-npu-fw.h). The other replies are ours.
 fn mbox(w: &mut impl World, q: usize) {
     const WHO: &str = "afe_npu_mbox";
@@ -604,7 +604,7 @@ fn mbox(w: &mut impl World, q: usize) {
         npu.tun_msgs = npu.tun_msgs.wrapping_add(1);
         npu.tun_msg = msg;
     }
-    let func = ctrl >> 11 & 0xf;
+    let func = (ctrl >> 11) & 0xf;
     let mut msg = [0; MBOX_MAX];
     if live {
         // the firmware answers it: the queue's status bit, its interrupt
@@ -620,7 +620,7 @@ fn mbox(w: &mut impl World, q: usize) {
         {
             let npu = &mut w.state().npu;
             npu.msgs = npu.msgs.wrapping_add(1);
-            let status = npu.rd(MBOX_INT_STATUS) | 1 << q;
+            let status = npu.rd(MBOX_INT_STATUS) | (1 << q);
             put32(&mut npu.mem, MBOX_INT_STATUS, status);
         }
         if !live_call(w, Live::Mbox(q as u8), &[], Keep::None).ok {
@@ -638,7 +638,7 @@ fn mbox(w: &mut impl World, q: usize) {
         let (kind, id) = (get32(msg, 0), get32(msg, 4));
         let ok = match func {
             // u32 ifindex:4, func_type:4; a GET answers in its last bytes
-            FUNC_WIFI if kind >> 4 & 0xf == OP_GET && id == WLAN_GET_NPU_VERSION && len >= 12 => {
+            FUNC_WIFI if (kind >> 4) & 0xf == OP_GET && id == WLAN_GET_NPU_VERSION && len >= 12 => {
                 put32(msg, len - 4, FW_VERSION);
                 true
             }

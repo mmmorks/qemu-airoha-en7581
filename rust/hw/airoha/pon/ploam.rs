@@ -120,7 +120,7 @@ pub fn down(w: &mut impl World, mac: Mac, p: &[u8]) -> bool {
 
 /// A downstream GPON PLOAM the OLT sends the instant the MAC enters activation
 /// state `state`: held until the guest's next write of that state, which queues
-/// it (down()) before the driver's next access. Returns whether it is held.
+/// it (`down()`) before the driver's next access. Returns whether it is held.
 pub fn hold(s: &mut Pon, mac: Mac, state: u32, p: &[u8]) -> bool {
     let Some(p) = p.first_chunk() else {
         return false;
@@ -149,13 +149,13 @@ pub fn entered(w: &mut impl World, state: u32) {
 
 /// A serial number grant, or a ranging grant to ONU-ID `id`, from the OLT. The
 /// MAC reports it, and answers it by itself when its activation state and the
-/// transmitter let it: the GPON MAC with Serial_Number_ONU in O3 and in O4 (with
-/// its ONU-ID), the 10G MAC with Serial_Number_ONU in O2-3 under the default
+/// transmitter let it: the GPON MAC with `Serial_Number_ONU` in O3 and in O4 (with
+/// its ONU-ID), the 10G MAC with `Serial_Number_ONU` in O2-3 under the default
 /// PLOAM integrity key and Registration in O4 under key set A. Returns whether it
 /// answered.
 ///
 /// The random delay, the correlation tag and the PON-IDs stay 0. That the 10G
-/// MAC's Serial_Number_ONU goes under the default key, with key index 1, is OUR
+/// MAC's `Serial_Number_ONU` goes under the default key, with key index 1, is OUR
 /// CHOICE.
 pub fn grant(w: &mut impl World, mac: Mac, ranging: bool, id: u32) -> bool {
     let tx_on = Lines::of(w).tx_on();
@@ -284,7 +284,7 @@ pub fn data_grant(w: &mut impl World, mac: Mac, alloc: u32) -> bool {
                 let slot = g_lower_slot(&s, n);
                 slot & G_SLOT_VALID != 0 && slot & G_SLOT_ALLOC == alloc
             };
-            let upper = |&slot: &u32| slot & 1 << 16 != 0 && slot & 0xfff == alloc;
+            let upper = |&slot: &u32| slot & (1 << 16) != 0 && slot & 0xfff == alloc;
             alloc == onu & G_ONU_NUM || (0..G_LOWER_SLOTS).any(lower) || s.g.upper.iter().any(upper)
         }
         Mac::Xgs => {
@@ -297,7 +297,7 @@ pub fn data_grant(w: &mut impl World, mac: Mac, alloc: u32) -> bool {
             {
                 return false;
             }
-            let holds = |&slot: &u32| slot & 1 << 16 != 0 && slot & 0x3fff == alloc;
+            let holds = |&slot: &u32| slot & (1 << 16) != 0 && slot & 0x3fff == alloc;
             alloc == onu & X_ONU_NUM || s.x.slots.iter().any(holds)
         }
     }
@@ -326,7 +326,7 @@ pub fn eqd(s: &Pon, mac: Mac) -> u32 {
     let bits = s[LG_DELAY];
     match mac {
         Mac::Gpon if bits & LG_BIT_DELAY_ON != 0 => {
-            s[G_EQD_BYTES].wrapping_add(bits >> LG_BIT_DELAY_SHIFT & LG_BIT_DELAY)
+            s[G_EQD_BYTES].wrapping_add((bits >> LG_BIT_DELAY_SHIFT) & LG_BIT_DELAY)
         }
         Mac::Gpon => s[G_EQD_BYTES],
         Mac::Xgs => s[X_EQD] / 4,

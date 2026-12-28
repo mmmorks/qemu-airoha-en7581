@@ -69,14 +69,14 @@ pub fn gsw_egress(w: &mut impl World, q: usize, ring: u8, msg: &[u32; 4], len: u
     }
     let f = w.state().out()[..len].to_vec();
     let ports = c::gsw_tx(w, frame::tx_sp_tag(msg[0]), &f);
-    for p in (0..8).filter(|p| ports >> p & 1 != 0) {
+    for p in (0..8).filter(|p| (ports >> p) & 1 != 0) {
         if w.has_netdev(p) {
             // the checksums the message leaves to the hardware, filled in on a
             // copy, so the wire keeps the frame as the driver gave it
-            let mut f = w.state().out()[..len].to_vec();
-            frame::tx_checksums(msg[0], &mut f);
+            let mut filled = w.state().out()[..len].to_vec();
+            frame::tx_checksums(msg[0], &mut filled);
             w.state().swp_busy = true;
-            w.send(p, &f);
+            w.send(p, &filled);
             w.state().swp_busy = false;
             w.flush_later();
         } else {
@@ -95,7 +95,7 @@ pub fn gsw_egress(w: &mut impl World, q: usize, ring: u8, msg: &[u32; 4], len: u
 /// A frame arriving on switch port `port`: if the switch hands it to the CPU port,
 /// it enters GDM1 and goes on as a frame arriving there does (through the PPE
 /// GDM1's forward configuration names), into RX ring `ring` of QDMA `q` or
-/// forwarded; or why not (an `rx_why` or AIROHA_GSW_RX_ reason).
+/// forwarded; or why not (an `rx_why` or `AIROHA_GSW_RX_*` reason).
 pub fn gsw_rx(
     w: &mut impl World,
     q: usize,
@@ -167,11 +167,11 @@ fn cpu_rx(w: &mut impl World, to: To, msg: &[u32; 4], f: &[u8]) -> Result<(), u8
 
 /// A frame the PPE forwarded to PSE port 14, from the state's `out()`: QDMA0 sends a
 /// copy on each of its multicast channels the entry selects, channels 0-5 by bits
-/// 5:0 of its special tag, 6-10 by its QoS channel field, 11-15 by its NBQ field
+/// 5:0 of its special tag, 6-10 by its `QoS` channel field, 11-15 by its NBQ field
 /// (`mcast_ok()` and `mcast_msg()` say which copies leave, and how). The copies'
 /// order is ours.
 ///
-/// From Airoha's GPL driver (arht_dp_api.c, airoha_qdma_multicast_init()). The
+/// From Airoha's GPL driver (`arht_dp_api.c`, `airoha_qdma_multicast_init()`). The
 /// box's registers hold the same table; the replication itself was never seen to
 /// run.
 fn mcast_tx(w: &mut impl World, q: usize, ring: u8, fwd: &AirohaPpeFwd) -> Result<(), u8> {
@@ -183,7 +183,7 @@ fn mcast_tx(w: &mut impl World, q: usize, ring: u8, fwd: &AirohaPpeFwd) -> Resul
             return Err(rx_why::UNMODELED);
         }
     }
-    for c in (0..frame::MCAST_CHANS).filter(|c| sel >> c & 1 != 0) {
+    for c in (0..frame::MCAST_CHANS).filter(|c| (sel >> c) & 1 != 0) {
         let cfg = chan_cfg(&w.state(), c);
         let msg = frame::mcast_msg(c, cfg, fwd.tag, fwd.qid, fwd.index);
         let hdr = WireHdr {
@@ -235,10 +235,10 @@ fn gdm_out(w: &mut impl World, q: usize, ring: u8, fwd: &AirohaPpeFwd) -> Result
 }
 
 /// The fragment hop (ppe/lib.rs, `fwd.frag`): the frame in the state's `out()`, as
-/// it is before its tunnel insert, to the FE's fragment port (REG_IP_FRAG_FP: PSE
+/// it is before its tunnel insert, to the FE's fragment port (`REG_IP_FRAG_FP`: PSE
 /// port 6 NBQ 3, the NPU's bridge channel 3, which the driver sets), with its
 /// header's hop flags 1 and the entry's MTU and index in w4, as the firmware reads
-/// them. Only an extension's tun_action sends a frame here. `frag_out()` says what
+/// them. Only an extension's `tun_action` sends a frame here. `frag_out()` says what
 /// becomes of what the NPU sends out of the channel.
 ///
 /// That an entry with the fragment hop and the insert, in either order, sends a
@@ -329,7 +329,11 @@ fn ahead_of_ppe(
 ) -> Option<Result<(), u8>> {
     let sport = frame::sport(gdm, msg[1]);
     let parsed = frame::parse(f);
-    let to = |q, ring| To { q, ring, hw: true };
+    let to = |qdma, ring| To {
+        q: qdma,
+        ring,
+        hw: true,
+    };
 
     // the IFC, while it is on and IFC_PORT_EN has the port on
     let on = {
@@ -339,7 +343,7 @@ fn ahead_of_ppe(
     if on {
         match c::classify(w, sport, q, f, &parsed) {
             Class::None => {}
-            Class::Cpu(q, ring) => return Some(cpu_rx(w, to(q, ring), msg, f)),
+            Class::Cpu(qdma, ring) => return Some(cpu_rx(w, to(qdma, ring), msg, f)),
             Class::Drop => return Some(Err(rx_why::EXT_DROP)),
             Class::Unmodeled => return Some(Err(rx_why::UNMODELED)),
         }
@@ -466,12 +470,12 @@ pub fn ppe_rx(
                     // That the map applies is OUR READING; 6.18's
                     // (airoha_fe_crsn_qsel_init) leaves 0x1e on ring 0 either way
                     frame::rx_set_past_ppe(msg, tag);
-                    let (to, f) = {
+                    let (to, sent) = {
                         let mut s = w.state();
                         let to = to.reason(&s, CRSN_NOT_THROUGH_PPE);
                         (to, s.out()[..fwd.len].to_vec())
                     };
-                    return cpu_rx(w, to, msg, &f);
+                    return cpu_rx(w, to, msg, &sent);
                 }
                 PSE_PORT_PPE1 => {
                     frame::rx_set_from_npu(msg, tag);
