@@ -9,11 +9,10 @@ system_ss.add(when: 'CONFIG_ARM_VIRT', if_true: files(
   'airoha-ifc.c',
   'airoha-pcs.c',
   'airoha-pon.c',
-  'airoha-ppe-hash.c',
   'airoha-ppe.c',
   'airoha-tunnel.c',
 ))
-# The frame engine's blocks airoha-fe.c leaves out (AirohaFeExt, airoha-fe.h), when that file is here.
+# The frame engine's blocks rust/fe.rs leaves out (AirohaFeExt, airoha-fe.h), when that file is here.
 if fs.exists('q1000k-ext.c')
   system_ss.add(when: 'CONFIG_ARM_VIRT', if_true: files('q1000k-ext.c'))
 endif

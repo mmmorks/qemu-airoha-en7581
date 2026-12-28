@@ -71,7 +71,7 @@ It doesn't exercise the switch driver or establish a PON link.
 ### Run the host tests without QEMU
 
 These tests need Bash and a C compiler with AddressSanitizer and UndefinedBehaviorSanitizer.
-Set `CC` to select a compiler. The default is `cc`.
+Set `CC` to select a compiler. The default is `cc`. They also need `rustc` (`RUSTC`).
 
 ```sh
 ./test/tunnel-test.sh
@@ -122,17 +122,21 @@ frame engine and PON operations. [test/init.c](test/init.c) shows how to use the
 
 | Source | Devices and functions |
 | --- | --- |
-| [airoha-fe.c](airoha-fe.c) | Frame engine, two QDMAs, GDM1/2/4, VIP table, ingress meters, NPU mailbox and IPsec register window |
-| [airoha-ppe.c](airoha-ppe.c) | Packet processing engine (PPE), flow classification, learning, forwarding, ageing, 6rd and DS-Lite |
-| [airoha-ppe-hash.c](airoha-ppe-hash.c) | PPE flow hash |
-| [airoha-tunnel.c](airoha-tunnel.c) | Transmit and receive tunnel table for GRE, gretap and VXLAN over IPv4 |
-| [airoha-ifc.c](airoha-ifc.c) | Ingress classifier (IFC) rules, actions and counters |
+| [rust/fe.rs](rust/fe.rs) and its `fe_*.rs`, [airoha-fe.c](airoha-fe.c) | Frame engine, two QDMAs, GDM1/2/4, VIP table, ingress meters, NPU mailbox and IPsec register window |
+| [rust/ppe.rs](rust/ppe.rs), [airoha-ppe.c](airoha-ppe.c) | Packet processing engine (PPE), flow classification, learning, forwarding, ageing, 6rd and DS-Lite |
+| [rust/ppe_hash.rs](rust/ppe_hash.rs) | PPE flow hash |
+| [rust/tunnel.rs](rust/tunnel.rs), [airoha-tunnel.c](airoha-tunnel.c) | Transmit and receive tunnel table for GRE, gretap and VXLAN over IPv4 |
+| [rust/ifc.rs](rust/ifc.rs), [airoha-ifc.c](airoha-ifc.c) | Ingress classifier (IFC) rules, actions and counters |
 | [airoha-npu-fw.h](airoha-npu-fw.h) | Changes the NPU firmware makes to frame engine registers |
-| [airoha-gsw.c](airoha-gsw.c) | Integrated switch, four GbE PHYs and the Q1000K's RTL8261N |
-| [airoha-pcs.c](airoha-pcs.c) | GDM4 Ethernet PCS and the SCU registers it reads |
-| [airoha-gpio.c](airoha-gpio.c) | GPIO and pin multiplexing |
-| [airoha-i2c.c](airoha-i2c.c) | I2C master and EN7572 PON laser driver |
-| [airoha-pon.c](airoha-pon.c) | PON PHY, GPON and 10G MACs, optics and the optical line terminal (OLT) side of the link |
+| [rust/gsw.rs](rust/gsw.rs), [airoha-gsw.c](airoha-gsw.c) | Integrated switch, four GbE PHYs and the Q1000K's RTL8261N |
+| [rust/pcs.rs](rust/pcs.rs), [airoha-pcs.c](airoha-pcs.c) | GDM4 Ethernet PCS and the SCU registers it reads |
+| [rust/gpio.rs](rust/gpio.rs), [airoha-gpio.c](airoha-gpio.c) | GPIO and pin multiplexing |
+| [rust/i2c.rs](rust/i2c.rs), [airoha-i2c.c](airoha-i2c.c) | I2C master and EN7572 PON laser driver |
+| [rust/pon.rs](rust/pon.rs), [airoha-pon.c](airoha-pon.c) | PON PHY, GPON and 10G MACs, optics and the optical line terminal (OLT) side of the link |
+| [rust/qemu_io.rs](rust/qemu_io.rs) | No device: the network, guest memory and bottom half calls into QEMU, for the Rust models |
+
+Those in `rust/` are in Rust, so QEMU is built with `--enable-rust`. A C file beside one
+has what stays in C.
 
 ## Interpreting results
 
@@ -168,7 +172,7 @@ separate program that is outside this repository.
 - The IFC model follows rules programmed by the stock firmware and a small number
   of hardware register readings. If a potentially matching rule uses an unknown
   field or action, the model rejects the frame and logs it with `-d unimp`.
-  See [airoha-ifc.c](airoha-ifc.c) for assumptions about rule priority.
+  See [rust/ifc.rs](rust/ifc.rs) for assumptions about rule priority.
 - The model can check large receive offload (LRO) queue settings but doesn't
   aggregate packets. Checksum offload requires a port with its own network backend.
 - The model omits WLAN offload, the PPE's DRAM table, most QoS scheduling,

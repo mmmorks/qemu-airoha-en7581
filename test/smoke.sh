@@ -38,7 +38,8 @@ if [ ! -f "$src/.unpacked" ]; then
 		mv "$tarball.part" "$tarball"
 	}
 	rm -rf "$src" && mkdir -p "$src"
-	tar -xJf "$tarball" -C "$src" --strip-components=1
+	# not the GPU drivers' sources, 550 MB: kernel.config has none
+	tar -xJf "$tarball" -C "$src" --strip-components=1 --exclude='*/drivers/gpu/*.[ch]'
 	touch "$src/.unpacked"
 fi
 

@@ -1,6 +1,6 @@
 /*
  * A model of the EN7581 PON PHY, its GPON and 10G MACs and the Q1000K's two
- * optics, for -M virt (airoha-pon=<netdev id>). See airoha-pon.c.
+ * optics, for -M virt (airoha-pon=<netdev id>). See rust/pon.rs.
  *
  * Copyright (C) 2026 The qemu-airoha-en7581 authors
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -58,7 +58,7 @@ enum {
  * frame's or burst's 16-octet block the header starts in below), octet 8 the
  * key index (10G: 0 clear, 1 key 1, 2 key 2; GPON: 0, its port table decides),
  * the rest 0. The frame-engine wire's flag says a frame carries it
- * (airoha-fe.c).
+ * (rust/fe_wire.rs).
  */
 #define AIROHA_PON_FRAMING_LEN  16
 
@@ -68,7 +68,7 @@ enum {
  * the OMCC's, or an AIROHA_PON_RX_ reason. With @framed the frame starts
  * with its framing (at least AIROHA_PON_FRAMING_LEN octets), which the MAC
  * strips. A frame the MAC decrypts is decrypted into @buf, which has room for
- * *@len octets; *@frame and *@len are then what GDM2 receives. In the
+ * *@len octets, without the framing; *@frame and *@len are then what GDM2 receives. In the
  * stand-in mode, or with no PON model on the machine, every frame passes
  * as the OLT sent it, its framing stripped, and *@oam is left as the OLT set
  * it.

@@ -1,6 +1,6 @@
 /*
  * A model of the EN7581 frame engine as the Linux airoha_eth driver uses it,
- * for -M virt (airoha-fe=<netdev id>). See airoha-fe.c.
+ * for -M virt (airoha-fe=<netdev id>). See rust/fe.rs.
  *
  * Copyright (C) 2026 The qemu-airoha-en7581 authors
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -38,7 +38,9 @@ uint32_t airoha_fe_create(MemoryRegion *sysmem, hwaddr base, DeviceState *gic,
                           int spi_base, void *fdt, uint32_t gic_phandle,
                           const char *netdev, hwaddr ram_end);
 
-/* A frame's headers, as the tables ahead of the PPE read them */
+/* A frame's headers, as the tables ahead of the PPE read them. rust/ifc.rs and
+ * rust/fe_frame.rs have this structure again, and rust/fe_c.rs AirohaFeExt: a
+ * change to one is a change to all */
 typedef struct AirohaFeParsed {
     uint16_t etype;         /* past up to two VLAN tags */
     int ntags;
@@ -59,6 +61,7 @@ typedef struct AirohaFeParsed {
     uint32_t sip4, dip4;
     uint8_t sip6[16], dip6[16];
 } AirohaFeParsed;
+_Static_assert(sizeof(AirohaFeParsed) == 96, "AirohaFeParsed: its copies in rust/ too");
 
 /* What the classifier ahead of the VIP table does with a frame */
 enum {
@@ -66,11 +69,11 @@ enum {
     AIROHA_FE_EXT_CPU,          /* sends it to the CPU, on the ring it names */
     AIROHA_FE_EXT_DROP,
     AIROHA_FE_EXT_UNMODELED,
-    AIROHA_FE_EXT_MODEL,        /* an extension's: leaves it to airoha-ifc.c */
+    AIROHA_FE_EXT_MODEL,        /* an extension's: leaves it to rust/ifc.rs */
 };
 
 /*
- * A model of blocks airoha-fe.c leaves out, in a file of its own. Each member
+ * A model of blocks rust/fe.rs leaves out, in a file of its own. Each member
  * may be NULL.
  */
 typedef struct AirohaFeExt {
@@ -78,7 +81,7 @@ typedef struct AirohaFeExt {
      * offset): returns the value to store. The model acts on that value, so
      * leave the tunnel table's registers alone (airoha-tunnel.h). For the IFC's
      * command register, one with AIROHA_IFC_CMD_DONE set says that it carried
-     * the command out; without, airoha-ifc.c does */
+     * the command out; without, rust/ifc.rs does */
     uint32_t (*fe_write)(uint32_t *fe, hwaddr off, uint32_t val);
     /* the same for register @off of a QDMA whose registers are at @qdma */
     uint32_t (*qdma_write)(uint32_t *qdma, hwaddr off, uint32_t val);
@@ -87,7 +90,7 @@ typedef struct AirohaFeExt {
     bool (*tx_irq_waits)(const uint32_t *qdma);
     /* the IFC, while it is on, on a frame from source port @sport to QDMA @q:
      * one of the above, and for the CPU the ring *@ring of QDMA *@rq. It comes
-     * before airoha-ifc.c, which sees the frames it returns
+     * before rust/ifc.rs, which sees the frames it returns
      * AIROHA_FE_EXT_MODEL for. airoha_fe_ifc(@fe) is the table, unless
      * fe_write carries the commands out into one of its own */
     int (*classify)(const uint32_t *fe, int sport, int q, const uint8_t *frame,
@@ -103,6 +106,7 @@ typedef struct AirohaFeExt {
     /* the PPE's */
     const AirohaPpeExt *ppe;
 } AirohaFeExt;
+_Static_assert(sizeof(AirohaFeExt) == 64, "AirohaFeExt: its copies in rust/ too");
 
 /* Use @ext, for every frame engine; called from a type_init() */
 void airoha_fe_set_ext(const AirohaFeExt *ext);

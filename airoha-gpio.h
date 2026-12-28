@@ -1,7 +1,7 @@
 /*
  * A model of the EN7581 GPIO controller and the chip-SCU words its pinmux
  * lives in, as pinctrl-airoha uses them, for -M virt (airoha-fe=...). See
- * airoha-gpio.c.
+ * rust/gpio.rs.
  *
  * Copyright (C) 2026 The qemu-airoha-en7581 authors
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -15,7 +15,7 @@ typedef struct MemoryRegion MemoryRegion;
 typedef struct DeviceState DeviceState;
 typedef struct Object Object;
 
-/* the wire op's sub-operations (its flags byte; airoha-fe.c AFE_OP_GPIO) */
+/* the wire op's sub-operations (its flags byte; rust/fe_wire.rs op::GPIO) */
 enum {
     AIROHA_GPIO_WIRE_READ = 0,  /* the lines' levels and output enables */
     AIROHA_GPIO_WIRE_DRIVE = 1, /* drive inputs, then as READ */

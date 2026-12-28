@@ -1,7 +1,7 @@
 /*
  * A model of the EN7581 I2C master (i2c0) as i2c-mt7621 drives it, and of
  * the EN7572 PON laser driver on it, for -M virt (airoha-pon=...). See
- * airoha-i2c.c.
+ * rust/i2c.rs.
  *
  * Copyright (C) 2026 The qemu-airoha-en7581 authors
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -45,7 +45,7 @@ enum {
 /*
  * Map the I2C master at @base, put the EN7572 on its bus at 0x50 and 0x51,
  * add the model to @machine as its child "airoha-en7572" (its QOM
- * properties: airoha-i2c.c) and describe the master, a 20 MHz clock and the
+ * properties: rust/i2c.rs) and describe the master, a 20 MHz clock and the
  * chip in @fdt. Returns the chip's node's phandle, a PHY provider's
  * (#phy-cells = <0>): the open PON MAC's second PHY.
  */

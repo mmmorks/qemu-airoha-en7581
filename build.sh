@@ -2,13 +2,15 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
 # Build qemu-system-aarch64 with the EN7581 models: fetch QEMU, check its sha256, apply the patches,
-# put the models into hw/net/airoha/, configure and build. A second run compiles only what changed.
+# put the models into hw/net/airoha/ and rust/hw/airoha/, configure and build. A second run compiles only what changed.
 #
 #   build.sh [work directory]     (default ./work; a new or empty directory, or one of an earlier run)
 #
 # The binary is <work directory>/qemu/build/qemu-system-aarch64. WERROR=1 fails the build when a model
-# compiles with a warning. Needs QEMU's own build dependencies:
-# the Dockerfile lists Debian's; on macOS, Homebrew's glib, dtc, libslirp, ninja, pkgconf and python.
+# compiles with a warning, DEBUG=1 builds with debug info. Needs QEMU's own build dependencies:
+# the Dockerfile lists Debian's; on macOS, Homebrew's glib, dtc, libslirp, ninja, pkgconf and python,
+# rustc and bindgen (which reads QEMU's headers wrong with the libclang of Homebrew's LLVM 23: Apple's is
+# LIBCLANG_PATH=/Library/Developer/CommandLineTools/usr/lib).
 set -euo pipefail
 
 QEMU_VER=11.2.0
@@ -30,32 +32,64 @@ sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum 
 put() { cmp -s "$1" "$2" || cp "$1" "$2"; }
 models() {
 	local f
-	mkdir -p "$src/hw/net/airoha"
+	mkdir -p "$src/hw/net/airoha" "$src/rust/hw/airoha"
+	# what an earlier checkout had and this one does not
+	for f in "$src"/hw/net/airoha/* "$src"/include/hw/net/airoha-*.h; do
+		[ ! -e "$f" ] || [ -e "$here/${f##*/}" ] || rm -f "$f"
+	done
+	for f in "$src"/rust/hw/airoha/*; do
+		[ ! -e "$f" ] || [ -e "$here/rust/${f##*/}" ] || rm -f "$f"
+	done
 	for f in "$here"/*.c "$here/meson.build"; do
 		put "$f" "$src/hw/net/airoha/$(basename "$f")"
+	done
+	for f in "$here"/rust/*; do
+		put "$f" "$src/rust/hw/airoha/$(basename "$f")"
 	done
 	for f in "$here"/airoha-*.h; do
 		put "$f" "$src/include/hw/net/$(basename "$f")"
 	done
 }
 
+# The Rust crates QEMU's tarball lacks, where meson looks before it would download them: QEMU's own .wrap
+# files say what each is and its sha256
+crates() {
+	local w url file sum
+	for w in bitfield-struct-0.13-rs foreign-0.4-rs glib-sys-0.21-rs; do
+		w="$src/subprojects/$w.wrap"
+		url="$(sed -n 's/^source_url = //p' "$w")" file="$(sed -n 's/^source_filename = //p' "$w")"
+		sum="$(sed -n 's/^source_hash = //p' "$w")"
+		[ -n "$url" ] && [ -n "$file" ] && [ -n "$sum" ] || { echo "$w: not as expected" >&2; exit 1; }
+		if [ ! -f "$work/$file" ]; then
+			curl -fsSL -o "$work/$file.part" "$url"
+			[ "$(sha256 "$work/$file.part")" = "$sum" ] || { echo "$work/$file.part: wrong sha256" >&2; exit 1; }
+			mv "$work/$file.part" "$work/$file"
+		fi
+		cp "$work/$file" "$src/subprojects/packagecache/$file"
+	done
+}
+
 patches=(virt-airoha-fe.patch)
+# --disable-debug-info: it is more than half of the build directory; DEBUG=1 keeps it
 # --disable-download: for QEMU's own Python tooling configure would fetch setuptools and wheel, of whatever
 # version is current; virt-airoha-fe.patch drops that tooling from what it asks for
-conf=(--target-list=aarch64-softmmu --disable-docs --disable-werror --disable-download)
+conf=(--target-list=aarch64-softmmu --disable-docs --disable-werror --disable-download --enable-rust)
+[ -n "${DEBUG:-}" ] || conf+=(--disable-debug-info)
 if [ "$(uname -s)" = Darwin ]; then
 	# hvf-cpu-on: a vCPU that called PSCI CPU_OFF comes back where CPU_ON says; darwin-clock: the
 	# models' clock and the guest's stay together over a host sleep
 	patches+=(hvf-cpu-on.patch darwin-clock.patch)
 	[ "$(uname -m)" != arm64 ] || conf+=(--enable-hvf)
+	LIBRARY_PATH="$(brew --prefix)/lib${LIBRARY_PATH:+:$LIBRARY_PATH}"   # rustc links libfdt, without the flags below
+	export LIBRARY_PATH
 	conf+=(--without-default-features --enable-tcg --enable-hmp --enable-slirp --enable-fdt=system
 		"--extra-cflags=-I$(brew --prefix)/include" "--extra-ldflags=-L$(brew --prefix)/lib")
 else
 	conf+=(--enable-fdt=system --disable-gtk --disable-sdl --disable-vnc --disable-opengl
 		--disable-spice --disable-curses)
 fi
-# what the source tree was made from: another key makes it afresh
-key="$QEMU_SHA ${conf[*]} $(for p in "${patches[@]}"; do sha256 "$here/$p"; done | tr '\n' ' ')"
+# what the source tree was made from: another key makes it afresh. A Rust library links with the rustc that made it only
+key="$QEMU_SHA $(rustc -V) ${conf[*]} $(for p in "${patches[@]}"; do sha256 "$here/$p"; done | tr '\n' ' ')"
 
 if [ "$(cat "$work/qemu.key" 2>/dev/null)" != "$key" ]; then
 	tarball="$work/qemu-$QEMU_VER.tar.xz"
@@ -68,25 +102,31 @@ if [ "$(cat "$work/qemu.key" 2>/dev/null)" != "$key" ]; then
 	echo "== unpack, patch, configure"
 	rm -rf "$src" "$work/qemu.key"
 	mkdir -p "$src"
-	tar -xJf "$tarball" -C "$src" --strip-components=1
+	# not the sources of the firmware in pc-bios/, 760 MB
+	tar -xJf "$tarball" -C "$src" --strip-components=1 --exclude='*/roms/*/*'
 	for p in "${patches[@]}"; do
 		patch -d "$src" -p1 -F0 -s <"$here/$p"
 	done
 	models
+	crates
 	(cd "$src" && ./configure "${conf[@]}") >"$work/qemu-configure.log" 2>&1 \
 		|| { tail -30 "$work/qemu-configure.log" >&2; exit 1; }
 	printf '%s\n' "$key" >"$work/qemu.key"
 fi
 models
 echo "== build"
+# until a build ends without a warning in a model, the next one compiles every model again, or it finds the
+# objects made and says nothing
+unchecked="$work/qemu.unchecked"
+[ ! -e "$unchecked" ] || find "$src/build" \( -name '*hw_net_airoha*.o' -o -name 'libairoha_*.rlib' \) -delete
+: >"$unchecked"
 ninja -C "$src/build" qemu-system-aarch64 >"$work/qemu-build.log" 2>&1 \
 	|| { grep -E -B2 -A8 'error|FAILED' "$work/qemu-build.log" | head -60 >&2; exit 1; }
-if grep -E 'hw/net/airoha[^ :]*\.[ch]:.*warning' "$work/qemu-build.log"; then
+# the C compiler's form, and rustc's, which names the file under the message (an error stopped the build)
+if grep -B1 -E 'hw/net/airoha[^ :]*\.[ch]:.*warning|^ *--> .*airoha_.*\.rs:|^ *--> .*rust/hw/airoha/' "$work/qemu-build.log"; then
 	echo "a model compiles with warnings" >&2
-	if [ -n "${WERROR:-}" ]; then
-		# or the next run finds the objects made and says nothing
-		find "$src/build" -name '*hw_net_airoha*.o' -delete
-		exit 1
-	fi
+	[ -z "${WERROR:-}" ] || exit 1
+else
+	rm -f "$unchecked"
 fi
 echo "$src/build/qemu-system-aarch64"

@@ -1,7 +1,9 @@
 /*
  * The EN7581 frame engine's table of tunnel headers: 64 slots, each with outer
  * headers that a bound flow entry puts in front of its frames, or a list of
- * those that it takes off. See airoha-tunnel.c.
+ * those that it takes off. See rust/tunnel.rs, which has these
+ * structures and functions again, in Rust, as rust/fe_c.rs has what it uses of
+ * them: a change to one is a change to all.
  *
  * Copyright (C) 2026 The qemu-airoha-en7581 authors
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -38,6 +40,7 @@ typedef struct AirohaTunTable {
     AirohaTunSlot slot[AIROHA_TUN_SLOTS];
     uint16_t ip_id;         /* the next frame's outer IPv4 identification */
 } AirohaTunTable;
+_Static_assert(sizeof(AirohaTunTable) == 5380, "AirohaTunTable: its copies in rust/ too");
 
 /*
  * A write of @cmd to AIROHA_TUN_CMD, of the FE registers at @fe (by word
@@ -54,10 +57,6 @@ bool airoha_tunnel_read(const AirohaTunTable *t, uint32_t slot,
 /* Whether the bound entry @entry (its 20 words), which has the tunnel bit, asks
  * for its slot's headers in a way that is modelled; logs why not */
 bool airoha_tunnel_entry(const AirohaTunTable *t, const uint32_t *entry);
-
-/* Whether slot @slot goes ahead of the frame's own Ethernet header (gretap,
- * VXLAN), so that the entry's MACs and tags are the inner ones */
-bool airoha_tunnel_inner_eth(const AirohaTunTable *t, uint32_t slot);
 
 /*
  * Put slot @slot's headers on @frame, whose *@len octets are the entry's
@@ -83,9 +82,11 @@ int airoha_tunnel_decap(const AirohaTunTable *t, uint32_t slot,
                         const uint8_t *f, size_t len, size_t l3, uint8_t *out,
                         size_t out_max, size_t *olen);
 
-/* The outer TOS and IPv4 flags (3 bits) that the 6RD entry @entry gives a frame
- * sent in the tunnel; false when it is not modelled (logged) */
-bool airoha_tunnel_sixrd_outer(const uint32_t *entry, uint8_t *tos,
-                               uint8_t *flags);
+/* What the model logs, with -d unimp (airoha-tunnel.c): slot @slot, whose last
+ * control word is @ctl, refused because of @what; the command @cmd; a 6RD entry
+ * with @word for its word 15 */
+void airoha_tunnel_log_refused(uint32_t slot, uint32_t ctl, const char *what);
+void airoha_tunnel_log_command(uint32_t cmd);
+void airoha_tunnel_log_sixrd(uint32_t word);
 
 #endif

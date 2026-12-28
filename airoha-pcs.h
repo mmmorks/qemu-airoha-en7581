@@ -2,7 +2,7 @@
  * A model of GDM4's PCS, the EN7581's Ethernet PCS (the box's eth_pcs,
  * airoha,an7581-pcs-eth), and the SCU block it reads, as OpenWrt's
  * drivers/net/pcs/airoha uses them. It is part of the frame-engine model
- * (airoha-fe.c), which creates it and carries its wire op. See airoha-pcs.c.
+ * (rust/fe.rs), which creates it and carries its wire op. See rust/pcs.rs.
  *
  * Copyright (C) 2026 The qemu-airoha-en7581 authors
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -19,7 +19,7 @@
 #define AIROHA_PCS_SCU_BOX_BASE 0x1fb00000
 #define AIROHA_PCS_SCU_SIZE     0x1000
 
-/* the model's device state (airoha-pcs.c) */
+/* the model's device state (rust/pcs.rs) */
 typedef struct AirohaPcsState AirohaPcs;
 
 /*
@@ -42,5 +42,8 @@ uint32_t airoha_pcs_create(Object *owner, MemoryRegion *sysmem, hwaddr base,
  * asserted. False for an address in neither window, or unaligned.
  */
 bool airoha_pcs_wire(AirohaPcs *p, uint32_t addr, uint32_t *msg);
+
+/* For airoha_pcs_create(): the lane of @p follows the RTL8261N on @gsw */
+void airoha_pcs_attach(AirohaPcs *p, AirohaGsw *gsw);
 
 #endif

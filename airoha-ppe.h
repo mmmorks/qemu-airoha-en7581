@@ -1,7 +1,8 @@
 /*
  * The PPE of the EN7581 frame-engine model: what it does with a frame a GDM
  * hands it (classify, hash, learn, forward by a bound entry, age). See
- * airoha-ppe.c.
+ * rust/ppe.rs, which has these structures and functions again, in Rust, as
+ * rust/fe_c.rs has what it uses of them: a change to one is a change to all.
  *
  * Copyright (C) 2026 The qemu-airoha-en7581 authors
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -31,7 +32,7 @@ enum {
 #define AIROHA_PPE_TUN_NOT_STRIPPED -2
 
 /*
- * What airoha-ppe.c and airoha-tunnel.c leave out, for a file of its own to
+ * What rust/ppe.rs and rust/tunnel.rs leave out, for a file of its own to
  * model (airoha-fe.h AirohaFeExt). A member that is set takes the place of what
  * the model does itself, each one on its own; where the model has nothing, a
  * bound entry that needs a NULL member is AIROHA_PPE_UNMODELED.
@@ -65,6 +66,7 @@ typedef struct AirohaPpeExt {
                      size_t len, size_t l3, uint8_t *out, size_t out_max,
                      size_t *olen);
 } AirohaPpeExt;
+_Static_assert(sizeof(AirohaPpeExt) == 32, "AirohaPpeExt: its copies in rust/ too");
 
 /* What the PPE reads and writes of the frame engine around it. */
 typedef struct AirohaPpeIo {
@@ -83,6 +85,7 @@ typedef struct AirohaPpeIo {
     /* what an extension adds, or NULL */
     const AirohaPpeExt *ext;
 } AirohaPpeIo;
+_Static_assert(sizeof(AirohaPpeIo) == 56, "AirohaPpeIo: its copies in rust/ too");
 
 enum {
     AIROHA_PPE_TO_CPU,      /* to the CPU, with crsn and entry in its RX message */
@@ -96,13 +99,13 @@ typedef struct AirohaPpeFwd {
                              * for a frame stripped of its tunnel headers,
                              * which goes through that PPE again; 14 QDMA0's
                              * multicast channels, which tag, chan and nbq
-                             * select (airoha-fe.c) */
+                             * select (rust/fe_rx.rs) */
     uint32_t chan, qid, nbq;
     uint32_t tag;           /* the entry's etype word where a port takes it
                              * (it is never the ethertype): the GEM port
                              * (GDM2), the switch's special tag (GDM1 under
                              * GDM_STAG_EN), the decap tag of a stripped frame
-                             * (to a PPE) */
+                             * (to a PPE), the IPsec magic (to the SOE) */
     uint32_t udf;           /* to a PPE: the entry's user defined field, which
                              * the stripped frame carries to the CPU */
     size_t len;             /* of the rewritten frame */
@@ -116,13 +119,13 @@ typedef struct AirohaPpeFwd {
     bool npu;
     uint32_t npu_ch, npu_info, npu_udf;
     /* the entry hands the frame to the SOE (PSE port 7), to be sent through
-     * SA soe_sa and leave by pse_port: OUR READING (airoha-ppe.c) */
+     * SA soe_sa and leave by pse_port: OUR READING (rust/ppe.rs) */
     bool soe;
     uint32_t soe_sa;
     /* the entry sends it with PSE_QOS through the QDMA of its egress, and
      * the ingress meter of each group it selects there: group 0 by its
      * shaper ID (0x7f none), 1 and 2 by its meter groups 2 and 3 (0x1f and
-     * 0xf none), airoha-fe.c. OUR READING of the entry, not graded on
+     * 0xf none), rust/fe_pon.rs. OUR READING of the entry, not graded on
      * the box */
     bool pse_qos;
     uint8_t meter[3];
@@ -132,13 +135,14 @@ typedef struct AirohaPpeFwd {
      * field): it goes to the FE's fragment port (measured on the box). With the
      * hop first it goes as it is before the tunnel insert, and each piece the
      * NPU makes of it takes the insert (airoha_ppe_tun_encap) and the egress
-     * above (THE MODEL'S ASSUMPTION, airoha-ppe.c). frag_insert_first: the
+     * above (THE MODEL'S ASSUMPTION, rust/ppe.rs). frag_insert_first: the
      * insert comes first, where which frame the port gets is unread, so nothing
      * after the port is modelled */
     bool frag, frag_insert_first;
     uint32_t frag_slot, frag_mtu;
     size_t frag_l3;
 } AirohaPpeFwd;
+_Static_assert(sizeof(AirohaPpeFwd) == 88, "AirohaPpeFwd: its copies in rust/ too");
 
 /*
  * A frame arriving on GDM @gdm (1, 2 or 4), whose forward configuration hands
@@ -168,5 +172,10 @@ uint32_t airoha_ppe_timestamp(int64_t now_ms);
  */
 bool airoha_ppe_age(const AirohaPpeIo *io, int ppe, int64_t now_ms,
                     uint32_t *words);
+
+/* What the model logs, with -d unimp: a bound entry that needs @what, which it
+ * does not have, and anything else (rust/ppe.rs) */
+void airoha_ppe_left_out(uint32_t idx, const char *what);
+void airoha_ppe_log_unimp(const char *what);
 
 #endif

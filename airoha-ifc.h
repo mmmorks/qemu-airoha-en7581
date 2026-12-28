@@ -1,6 +1,8 @@
 /*
  * The ingress classifier (IFC) of the EN7581 frame-engine model: its table of
- * rules, their counters, and what they do with a frame. See airoha-ifc.c.
+ * rules, their counters, and what they do with a frame. See rust/ifc.rs, which
+ * has these structures and functions again, in Rust, as rust/fe_c.rs has what it
+ * uses of them: a change to one is a change to all.
  *
  * Copyright (C) 2026 The qemu-airoha-en7581 authors
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -48,6 +50,7 @@ typedef struct AirohaIfc {
     /* the fourth data word is what a counter's read left there */
     bool data3_read;
 } AirohaIfc;
+_Static_assert(sizeof(AirohaIfc) == 7448, "AirohaIfc: its copies in rust/ too");
 
 typedef struct AirohaFeParsed AirohaFeParsed;
 
@@ -70,5 +73,9 @@ void airoha_ifc_reset(AirohaIfc *ifc, uint32_t *fe);
 int airoha_ifc_classify(AirohaIfc *ifc, const uint32_t *fe, int q,
                         const uint8_t *frame, size_t len,
                         const AirohaFeParsed *p, int *rq, int *ring);
+
+/* Log @what, @len octets, which the model does not have, with -d unimp
+ * (rust/ifc.rs) */
+void airoha_ifc_log_unimp(const char *what, int len);
 
 #endif

@@ -131,3 +131,9 @@
 -"setuptools" = { accepted = ">=63.1.0" }
 -"wheel" = { accepted = ">=0.41.2" }
  # pip should be guaranteed by mkvenv, this is merely a sanity check for
+--- a/rust/hw/meson.build
++++ b/rust/hw/meson.build
+@@ -1,2 +1,3 @@
+ subdir('char')
+ subdir('timer')
++subdir('airoha')

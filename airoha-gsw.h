@@ -1,8 +1,8 @@
 /*
  * A model of the EN7581 built-in switch as the Linux mt7530 driver (its
  * en7581 match, over MMIO) uses it. It is part of the frame-engine model
- * (airoha-fe.c), which maps its window, raises its interrupt and carries its
- * frames. See airoha-gsw.c.
+ * (rust/fe.rs), which maps its window, raises its interrupt and carries its
+ * frames. See rust/gsw.rs.
  *
  * Copyright (C) 2026 The qemu-airoha-en7581 authors
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -24,6 +24,7 @@ enum {
                                  * or the CPU port is down */
 };
 
+/* the model (rust/gsw.rs) */
 typedef struct AirohaGsw AirohaGsw;
 
 /* @irq: the line the switch raises, read each time it changes */
@@ -35,7 +36,8 @@ void airoha_gsw_reset(AirohaGsw *g);
 #define AIROHA_GSW_NUM_PORTS 7
 
 /* What a machine's own model adds to the switch's registers, at @regs by word
- * offset. Both members are needed. */
+ * offset. Both members are needed, and change nothing but what they are given.
+ * rust/gsw.rs has this structure too: a change to one is a change to both. */
 typedef struct AirohaGswExt {
     /* once they have been reset to 0 */
     void (*reset)(uint32_t *regs);
@@ -44,13 +46,14 @@ typedef struct AirohaGswExt {
     bool (*read)(const uint32_t *regs, uint32_t off, const int *speed,
                  uint32_t *val);
 } AirohaGswExt;
+_Static_assert(sizeof(AirohaGswExt) == 16, "AirohaGswExt: its copies in rust/ too");
 
 /* Use @ext on this switch, and reset it */
 void airoha_gsw_set_ext(AirohaGsw *g, const AirohaGswExt *ext);
 
 /*
  * Put lan2's RTL8261N on the switch's MDIO bus at address 8, its reset GPIO 27
- * of the GPIO model (airoha-gpio.c), low asserted. Without it nothing answers
+ * of the GPIO model (rust/gpio.rs), low asserted. Without it nothing answers
  * at MDIO 8, as before.
  */
 void airoha_gsw_set_rtl8261n(AirohaGsw *g);
@@ -85,7 +88,7 @@ int airoha_gsw_rx(AirohaGsw *g, int port, const uint8_t *frame, size_t len,
 bool airoha_gsw_link(AirohaGsw *g, int port, uint32_t speed, uint32_t *state);
 
 /*
- * lan2's RTL8261N as its USXGMII side shows it to GDM4's PCS (airoha-pcs.c):
+ * lan2's RTL8261N as its USXGMII side shows it to GDM4's PCS (rust/pcs.rs):
  * false while that side is down (no RTL8261N, its reset GPIO low, or its patch
  * not loaded since); else true, with *@speed the line's rate in Mbit/s while
  * the line has a link (the fastest both ends advertise), 0 while it has none.

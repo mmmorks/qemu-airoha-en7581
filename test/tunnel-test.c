@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /*
- * The test of the tunnel table (airoha-tunnel.c) and of how the PPE model uses it, on the host:
+ * The test of the tunnel table (rust/tunnel.rs) and of how the PPE model uses it, on the host:
  * test/tunnel-test.sh builds and runs it.
  *
  * It replays tunnel-vectors.txt: the stock firmware's register writes fill the slots, then the frame
@@ -10,7 +10,7 @@
  *
  * The stock firmware handled the received tunnels that were recorded without the tunnel table. So the
  * frames, entries and slots of those are built here, from the RFCs and from OUR READING of the layout
- * (airoha-tunnel.c).
+ * (rust/tunnel.rs).
  */
 #include <stdarg.h>
 #include <stdio.h>
@@ -74,6 +74,7 @@ static AirohaTunTable *cur_tab;
 static const uint32_t *second;		/* another entry in each bucket, or NULL */
 static int cur_ppe;			/* the PPE the frame goes through */
 static AirohaPpeFwd fwd;		/* what it said of the last frame */
+static uint32_t written[ENTRY_WORDS];	/* the entry that it wrote last */
 static uint32_t crsn, hit;
 
 static uint32_t io_reg(void *opaque, uint32_t off)
@@ -96,6 +97,8 @@ static bool io_entry(void *opaque, uint32_t idx, uint32_t *words, bool write)
 	(void)opaque;
 	if (!write)
 		memcpy(words, second && (idx & 1) ? second : cur->entry, sizeof(cur->entry));
+	else
+		memcpy(written, words, sizeof(written));
 	return true;
 }
 
@@ -133,7 +136,7 @@ enum {
 	FLAGS,		/* the hardware sends 0, the CPU sent do-not-fragment as it was told */
 	SUM,		/* follows from those two: checked by itself */
 	UDP_SUM,	/* THE MODEL'S ASSUMPTION is 0 */
-	TTL6,		/* a 6in4 entry has no outer TTL: OUR GUESS in airoha-ppe.c */
+	TTL6,		/* a 6in4 entry has no outer TTL: OUR GUESS in rust/ppe.rs */
 };
 
 struct field {
@@ -706,6 +709,162 @@ static uint16_t udp_sum(const uint8_t *ip)
 	return (sum & 0xffff) + (sum >> 16);
 }
 
+/* a frame of 62 octets: IPv4 and UDP with @tuple, the L4 header's other words and the data 0 */
+static void udp_frame(struct frame *f, const uint32_t *tuple)
+{
+	memset(f, 0, sizeof(*f));
+	put32(f, 0x02000000);
+	put32(f, 0x00010200);
+	put32(f, 0x00000002);
+	put16(f, 0x0800);
+	put32(f, 0x45000030);
+	put32(f, 0);
+	put32(f, 0x40110000);
+	put32(f, tuple[0]);
+	put32(f, tuple[1]);
+	put32(f, tuple[2]);
+	put32(f, 28 << 16);
+	f->len += 20;
+	fix_sum(f->b + ETH_HLEN);
+}
+
+/* What the PPE writes when it learns a flow, over an entry that another one used. MEASURED in part: see the model */
+static void test_learn(void)
+{
+	static const uint32_t tuple[3] = { 0xc0000201, 0xc6336401, 0x9c404b66 };
+	static const struct {
+		const char *what;
+		uint8_t proto;
+		int l4;			/* octets of L4 */
+		uint32_t w0, w3;
+		int words;		/* of them in the entry */
+	} t[] = {
+		{ "UDP", 17, 28, 1u << 30 | 1 << 28, 0x9c404b66, 4 },
+		{ "TCP", 6, 28, 1 << 28, 0x9c404b66, 4 },
+		{ "UDP, 10 octets", 17, 10, 1u << 30 | 1 << 28, 0x9c404b66, 2 },
+		{ "GRE", 47, 28, 1u << 30 | 1 << 28 | 1 << 25, 0xa5a5a52f, 1 },
+	};
+	static struct rec c;
+	static struct frame got;
+	size_t i;
+	int k;
+
+	for (i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+		uint8_t *ip = c.in.b + ETH_HLEN;
+		bool ok = true;
+
+		memset(&c, 0, sizeof(c));
+		udp_frame(&c.in, tuple);
+		ip[9] = t[i].proto;
+		for (k = 24; k < 48; k++)
+			ip[k] = 0x40 + k;
+		c.in.len = ETH_HLEN + 20 + t[i].l4;
+		stw_be_p(ip + 2, 20 + t[i].l4);
+		fix_sum(ip);
+		for (k = 0; k < ENTRY_WORDS; k++)
+			c.entry[k] = 0x01010101 * (k + 1);	/* no state: free */
+		memset(written, 0, sizeof(written));
+		check(forward(&c, &c.tab, NULL, &got) == AIROHA_PPE_TO_CPU && hit != AIROHA_PPE_NO_ENTRY, t[i].what,
+		      "it is learned");
+		check((written[0] & 0xfe000000) == t[i].w0 && written[1] == tuple[0] && written[2] == tuple[1] &&
+		      written[3] == t[i].w3, t[i].what, "with its class and tuple");
+		for (k = 0; k < t[i].words; k++)
+			ok &= written[4 + k] == ldl_be_p(ip + 20 + 4 * k);
+		check(ok, t[i].what, "the packet's L4 octets follow the tuple");
+		for (k = 4 + t[i].words, ok = true; k < ENTRY_WORDS; k++)
+			ok &= written[k] == c.entry[k];
+		check(ok, t[i].what, "and the rest is as the earlier flow left it");
+	}
+}
+
+/* The same for a UDP flow over IPv6: that all behind its key stays is THE MODEL'S ASSUMPTION */
+static void test_learn_v6(void)
+{
+	static struct rec c;
+	static struct frame got;
+	uint32_t key[9];
+	int k;
+
+	memset(&c, 0, sizeof(c));
+	for (k = 0; k < 8; k++)
+		key[k] = k % 4 ? 0x01020304 * k : 0x20010db8;
+	key[8] = 0x9c404b66;
+	put32(&c.in, 0x02000000);
+	put32(&c.in, 0x00010200);
+	put32(&c.in, 0x00000002);
+	put16(&c.in, 0x86dd);
+	put32(&c.in, 0x60000000);
+	put32(&c.in, 28 << 16 | 17 << 8 | 64);
+	for (k = 0; k < 9; k++)
+		put32(&c.in, key[k]);
+	put32(&c.in, 28 << 16 | 0x1234);
+	c.in.len += 20;
+	for (k = 0; k < ENTRY_WORDS; k++)
+		c.entry[k] = 0x01010101 * (k + 1);	/* no state: free */
+	memset(written, 0, sizeof(written));
+	check(forward(&c, &c.tab, NULL, &got) == AIROHA_PPE_TO_CPU && hit != AIROHA_PPE_NO_ENTRY, "UDP over IPv6",
+	      "it is learned");
+	check((written[0] & 0xfe000000) == (1u << 30 | 1 << 28 | 5 << 25) && !memcmp(&written[1], key, sizeof(key)),
+	      "UDP over IPv6", "with its class and tuple");
+	check(!memcmp(&written[10], &c.entry[10], 10 * sizeof(written[0])), "UDP over IPv6",
+	      "and the rest is as the earlier flow left it");
+}
+
+/* An entry that hands its frame to the IPsec engine, OUR READING throughout: its magic goes along, and another
+ * is refused */
+static void test_soe(void)
+{
+	static const uint32_t tuple[3] = { 0xc0000201, 0xc6336401, 0x9c404b66 };
+	static const uint16_t magic[] = { 0x72a1, 0, 0x7297, 0x72a0 };
+	static struct rec c;
+	static struct frame got;
+	size_t i;
+
+	memset(&c, 0, sizeof(c));
+	udp_frame(&c.in, tuple);
+	c.entry[0] = 1u << 30 | 2 << 28 | 1 << 24;
+	memcpy(&c.entry[1], tuple, sizeof(tuple));
+	c.entry[4] = 1 << 5;			/* the ESP packet: to GDM1 */
+	memcpy(&c.entry[5], tuple, sizeof(tuple));
+	c.entry[8] = 0x40000000;		/* hop 0 of 2 */
+	c.entry[10] = 5 << 24 | 1 << 6;		/* SA 5 */
+	for (i = 0; i < sizeof(magic) / sizeof(magic[0]); i++) {
+		int rc;
+
+		c.entry[11] = (uint32_t)magic[i] << 16;
+		rc = forward(&c, &c.tab, NULL, &got);
+		if (!i)
+			check(rc == AIROHA_PPE_FORWARD && fwd.soe && fwd.soe_sa == 5 && fwd.pse_port == 1 &&
+			      fwd.tag == 0x72a1, "soe", "the frame goes to the engine with the SA and the magic");
+		else
+			check(rc == AIROHA_PPE_UNMODELED && strstr(logged, "IPsec magic"), "soe",
+			      "another magic is refused, and logged");
+	}
+}
+
+/* A bridged flow bound over an entry that an earlier one used: the driver leaves the hop word, and the frame goes
+ * out as it came */
+static void test_stale_hop(void)
+{
+	static const uint32_t tuple[3] = { 0xc0000201, 0xc6336401, 0x9c404b66 };
+	static struct rec c;
+	static struct frame got;
+	int hop;
+
+	memset(&c, 0, sizeof(c));
+	udp_frame(&c.in, tuple);
+	c.entry[0] = 1u << 30 | 2 << 28;
+	memcpy(&c.entry[1], tuple, sizeof(tuple));
+	c.entry[4] = 1 << 5;
+	memcpy(&c.entry[5], tuple, sizeof(tuple));
+	for (hop = 0; hop < 8; hop++) {
+		c.entry[8] = (uint32_t)hop << 29 | 0x05b6c7d8;
+		check(forward(&c, &c.tab, NULL, &got) == AIROHA_PPE_FORWARD && !fwd.soe && fwd.pse_port == 1 &&
+		      got.len == c.in.len && !memcmp(got.b + ETH_HLEN, c.in.b + ETH_HLEN, got.len - ETH_HLEN),
+		      "stale hop", "without the tunnel bit the frame is forwarded as it is");
+	}
+}
+
 /*
  * A UDP packet through a bound NAPT entry, whose sum comes to 0 with the tuple it leaves with. That is sent as
  * 0xffff, as RFC 768 has it: 0 says that there is no checksum. The model says what of this is measured.
@@ -725,18 +884,7 @@ static void test_udp_sum(void)
 	for (i = 0; i < 3; i++) {
 		for (none = 0; none < 2; none++) {
 			memset(&c, 0, sizeof(c));
-			put32(&c.in, 0x02000000);
-			put32(&c.in, 0x00010200);
-			put32(&c.in, 0x00000002);
-			put16(&c.in, 0x0800);
-			put32(&c.in, 0x45000030);
-			put32(&c.in, 0);
-			put32(&c.in, 0x40110000);
-			put32(&c.in, tuple[i][0]);
-			put32(&c.in, tuple[i][1]);
-			put32(&c.in, tuple[i][2]);
-			put32(&c.in, 28 << 16);
-			c.in.len += 20;
+			udp_frame(&c.in, tuple[i]);
 			stw_be_p(ip + 28, 0xffff - udp_sum(ip));	/* the sum is 0xffff, so its complement 0 */
 			stl_be_p(ip + 12, tuple[0][0]);
 			stl_be_p(ip + 16, tuple[0][1]);
@@ -1164,7 +1312,7 @@ static void test_strip_bits(void)
 		const char *why;
 	} f[] = {
 		{ 4, 5, 8, "elsewhere than to a PPE" }, { 8, 20, 28, "a hop beside the strip" }, { 8, 29, 31, "" },
-		{ 8, 0, 19, NULL }, { 10, 0, 5, "" }, { 10, 6, 6, "a hop without the tunnel bit" },
+		{ 8, 0, 19, NULL }, { 10, 0, 5, "" }, { 10, 6, 6, "another egress port" },
 		{ 11, 16, 31, "a special tag" }, { 11, 0, 15, NULL },
 	};
 	static struct rec c;
@@ -1381,6 +1529,10 @@ int main(int argc, char **argv)
 	}
 	printf("NOTE %d of %d flows leave as recorded, or are refused where the vectors say so\n", n, nrecs);
 	if (rec("gre-base") && rec("gretap-inner6") && rec("vxlan-base") && rec("six4-df")) {
+		test_learn();
+		test_learn_v6();
+		test_soe();
+		test_stale_hop();
 		test_udp_sum();
 		test_refusals();
 		test_taken();
