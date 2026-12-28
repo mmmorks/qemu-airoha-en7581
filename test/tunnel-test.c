@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /*
- * The test of the tunnel table (rust/tunnel.rs) and of how the PPE model uses it, on the host:
+ * The test of the tunnel table (ppe/tunnel.rs) and of how the PPE model uses it, on the host:
  * test/tunnel-test.sh builds and runs it.
  *
  * It replays tunnel-vectors.txt: the stock firmware's register writes fill the slots, then the frame
@@ -10,7 +10,7 @@
  *
  * The stock firmware handled the received tunnels that were recorded without the tunnel table. So the
  * frames, entries and slots of those are built here, from the RFCs and from OUR READING of the layout
- * (rust/tunnel.rs).
+ * (ppe/tunnel.rs).
  */
 #include <stdarg.h>
 #include <stdio.h>
@@ -136,7 +136,7 @@ enum {
 	FLAGS,		/* the hardware sends 0, the CPU sent do-not-fragment as it was told */
 	SUM,		/* follows from those two: checked by itself */
 	UDP_SUM,	/* THE MODEL'S ASSUMPTION is 0 */
-	TTL6,		/* a 6in4 entry has no outer TTL: OUR GUESS in rust/ppe.rs */
+	TTL6,		/* a 6in4 entry has no outer TTL: OUR GUESS in ppe/lib.rs */
 };
 
 struct field {

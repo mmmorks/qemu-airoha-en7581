@@ -10,7 +10,7 @@ reply, or a PLOAM from the model, is at least 64 octets: zeros follow what it ho
 
 `m0` to `m3` are the header's four message words, `r0` to `r3` those of the reply.
 
-## The frame engine (`rust/fe_wire.rs`)
+## The frame engine (`rust/hw/airoha/fe/wire.rs`)
 
 After the 14-byte Ethernet header: `le32` magic `AFE1`, `u8` op, `u8` qdma, `u8` ring, `u8` flags,
 `le32` message words `[4]`, then the frame or data.
@@ -90,7 +90,7 @@ Flags are 1 in a reply when the request names something that is not there.
 An LRO violation is an enabled LRO queue whose ring takes scatter-gather, or holds a buffer shorter than
 the queue's aggregate size limit.
 
-## The PON side (`rust/pon.rs`)
+## The PON side (`rust/hw/airoha/pon/lib.rs`)
 
 After the Ethernet header: `le32` magic `APN1`, `u8` op, `u8` a, `u8` b, `u8` flags, `le32` message words
 `[4]`, then a payload. In every op `a` is 0 for the GPON MAC and 1 for the 10G MAC, unless its row says
@@ -99,7 +99,7 @@ otherwise. The other end is the OLT.
 | op | request | reply |
 |---|---|---|
 | `0x11` | read the word at `m0` in the window | `r1` the word |
-| `0x12` | light the fibre: flags bit 0 a GPON OLT, bit 1 an XGS-PON one, bit 2 the light carries no framing | `r0` the optics (`OPT_*` in rust/pon_regs.rs) |
+| `0x12` | light the fibre: flags bit 0 a GPON OLT, bit 1 an XGS-PON one, bit 2 the light carries no framing | `r0` the optics (`OPT_*` in rust/hw/airoha/pon/regs.rs) |
 | `0x13` | set the power-fail latch | |
 | `0x14` | the optics | `r0` the optics; while the GPON MAC's block reset was held, `r1` the guest's accesses to the 10G MAC and `r2` to the GPON MAC, `r3` the offset of the last of these, bit 31 a write |
 | `0x15` | a downstream PLOAM message: GPON the 12 octets without the CRC, 10G the 48 with the MIC. Flags bit 0 (GPON only) holds it back until the driver writes activation state `m0` | `r0` 1 if queued, or held |
@@ -113,7 +113,7 @@ otherwise. The other end is the OLT.
 | `0x1d` | the bandwidth map: `a` 1 sets it, `m0` bit 0 grants every Alloc-ID the MAC answers in every PON frame, or none; `m1` the octets a grant carries (0 the line's rate); `a` 0 reads | `r0` on, `r1` the octets, `r3` what T-CONT `m2` is granted per PON frame |
 | `0x21` | from the model: an upstream PLOAM message; flags bit 0 the transmitter is on; GPON the 12 octets, 10G the key index word, the 40 octets and the MIC | |
 
-The laser driver's operations (`0x18`, `rust/i2c.rs`). The spaces are 0 the control slave, 1 the
+The laser driver's operations (`0x18`, `rust/hw/airoha/i2c/lib.rs`). The spaces are 0 the control slave, 1 the
 diagnostics slave, 2 the program memory and 3 the data memory:
 
 | flags | request | reply |

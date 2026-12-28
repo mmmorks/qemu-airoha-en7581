@@ -10,12 +10,10 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-mkdir "$tmp/hw"
-ln -s "$here/.." "$tmp/hw/net"
 cc=("${CC:-cc}" -std=gnu11 -g -O1 -Wall -Wextra -Werror -fsanitize=address -fsanitize=undefined
-	-fno-sanitize-recover=all -I "$here/host" -I "$tmp")
+	-fno-sanitize-recover=all -I "$here/host" -I "$here/../include")
 "${RUSTC:-rustc}" --edition 2021 --crate-type staticlib -C opt-level=1 -C debug-assertions=on \
-	-D warnings -o "$tmp/libairoha_ppe.a" "$here/../rust/ppe.rs"
-"${cc[@]}" -o "$tmp/tunnel-test" "$here/tunnel-test.c" "$here/../airoha-tunnel.c" \
-	"$here/../airoha-ppe.c" "$tmp/libairoha_ppe.a"
+	-D warnings -o "$tmp/libairoha_ppe.a" "$here/../rust/hw/airoha/ppe/lib.rs"
+"${cc[@]}" -o "$tmp/tunnel-test" "$here/tunnel-test.c" "$here/../hw/net/airoha/airoha-tunnel.c" \
+	"$here/../hw/net/airoha/airoha-ppe.c" "$tmp/libairoha_ppe.a"
 "$tmp/tunnel-test" "${1:-$here/tunnel-vectors.txt}"

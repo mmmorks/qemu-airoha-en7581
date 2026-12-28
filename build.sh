@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
 # Build qemu-system-aarch64 with the EN7581 models: fetch QEMU, check its sha256, apply the patches,
-# put the models into hw/net/airoha/ and rust/hw/airoha/, configure and build. A second run compiles only what changed.
+# put the models (hw/, include/ and rust/ here, at the same paths there), configure and build. A second run compiles
+# only what changed.
 #
 #   build.sh [work directory]     (default ./work; a new or empty directory, or one of an earlier run)
 #
@@ -31,24 +32,18 @@ sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum 
 # copy only what changed, so ninja does not rebuild the rest
 put() { cmp -s "$1" "$2" || cp "$1" "$2"; }
 models() {
-	local f
+	local f there ours
 	mkdir -p "$src/hw/net/airoha" "$src/rust/hw/airoha"
 	# what an earlier checkout had and this one does not
-	for f in "$src"/hw/net/airoha/* "$src"/include/hw/net/airoha-*.h; do
-		[ ! -e "$f" ] || [ -e "$here/${f##*/}" ] || rm -f "$f"
-	done
-	for f in "$src"/rust/hw/airoha/*; do
-		[ ! -e "$f" ] || [ -e "$here/rust/${f##*/}" ] || rm -f "$f"
-	done
-	for f in "$here"/*.c "$here/meson.build"; do
-		put "$f" "$src/hw/net/airoha/$(basename "$f")"
-	done
-	for f in "$here"/rust/*; do
-		put "$f" "$src/rust/hw/airoha/$(basename "$f")"
-	done
-	for f in "$here"/airoha-*.h; do
-		put "$f" "$src/include/hw/net/$(basename "$f")"
-	done
+	there="$(cd "$src" && find hw/net/airoha rust/hw/airoha -type f && find include/hw/net -name 'airoha-*.h')"
+	ours="$(cd "$here" && find hw include rust -type f ! -name '.*')"
+	while IFS= read -r f; do
+		[ -z "$f" ] || [ -e "$here/$f" ] || rm -f "$src/$f"
+	done <<<"$there"
+	while IFS= read -r f; do
+		mkdir -p "$src/${f%/*}"
+		put "$here/$f" "$src/$f"
+	done <<<"$ours"
 }
 
 # The Rust crates QEMU's tarball lacks, where meson looks before it would download them: QEMU's own .wrap
@@ -88,8 +83,9 @@ else
 	conf+=(--enable-fdt=system --disable-gtk --disable-sdl --disable-vnc --disable-opengl
 		--disable-spice --disable-curses)
 fi
-# what the source tree was made from: another key makes it afresh. A Rust library links with the rustc that made it only
-key="$QEMU_SHA $(rustc -V) ${conf[*]} $(for p in "${patches[@]}"; do sha256 "$here/$p"; done | tr '\n' ' ')"
+# what the source tree was made from: another key makes it afresh. A Rust library links with the rustc that made it only,
+# and a build.sh from before the models had folders (no "folders" in its key) cannot clear them away
+key="folders $QEMU_SHA $(rustc -V) ${conf[*]} $(for p in "${patches[@]}"; do sha256 "$here/patches/$p"; done | tr '\n' ' ')"
 
 if [ "$(cat "$work/qemu.key" 2>/dev/null)" != "$key" ]; then
 	tarball="$work/qemu-$QEMU_VER.tar.xz"
@@ -105,7 +101,7 @@ if [ "$(cat "$work/qemu.key" 2>/dev/null)" != "$key" ]; then
 	# not the sources of the firmware in pc-bios/, 760 MB
 	tar -xJf "$tarball" -C "$src" --strip-components=1 --exclude='*/roms/*/*'
 	for p in "${patches[@]}"; do
-		patch -d "$src" -p1 -F0 -s <"$here/$p"
+		patch -d "$src" -p1 -F0 -s <"$here/patches/$p"
 	done
 	models
 	crates

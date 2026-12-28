@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /*
- * A test of the ingress classifier's model (rust/ifc.rs) on the host, without QEMU or a guest:
+ * A test of the ingress classifier's model (ifc.rs) on the host, without QEMU or a guest:
  * test/ifc-test.sh builds and runs it.
  *
  * The rules it writes are the ten that the stock firmware installs at boot, as words, and two that
- * ran on the hardware. The parse of a frame is made here, beside the frame, not by rust/fe_frame.rs.
+ * ran on the hardware. The parse of a frame is made here, beside the frame, not by fe/frame.rs.
  */
 #include <arpa/inet.h>
 
@@ -50,7 +50,7 @@ static void check(bool ok, const char *fmt, ...)
 	printf("\n");
 }
 
-/* the registers, as rust/fe_regs.rs hands them to the model */
+/* the registers, as fe/regs.rs hands them to the model */
 static void poke(uint32_t off, uint32_t val)
 {
 	fe[off / 4] = off >= AIROHA_IFC_CMD && off < AIROHA_IFC_END ?
