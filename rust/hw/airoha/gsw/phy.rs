@@ -19,9 +19,9 @@
 //! pair's Tx offset, with its DAC input (1e.017d + pair) at 0 V (low byte 0), or
 //! Tx amplitude (at 2 V); else RG0's `ZCALEN_A` or RG1's ZCALEN_B-D is that pair's
 //! output impedance. Anything else compares 0. The code under calibration is PHY
-//! 9's 1e.00e0[5:0] for Rext and impedance (walked there whatever PHY is
+//! 9's `1e.00e0[5:0]` for Rext and impedance (walked there whatever PHY is
 //! calibrated), the calibrated PHY's Tx offset field (1e.0172/0173) or 1000
-//! Mbit/s amplitude field (1e.0012[15:10], 0017/0019/0021[13:8]) otherwise.
+//! Mbit/s amplitude field (`1e.0012[15:10]`, `0017/0019/0021[13:8]`) otherwise.
 //!
 //! The comparator, as the driver's walks need it: 1 while the code is at
 //! or above the trip point (Rext, impedance, amplitude: the driver walks the

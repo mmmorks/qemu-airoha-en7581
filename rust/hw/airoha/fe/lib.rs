@@ -22,7 +22,7 @@
 //!    firmware itself in a sidecar process
 //!  - the `IPsec` engine's register window: it stores SAs and does no crypto
 //!
-//! Properties (-global airoha-fe.<name>=): swp1 to swp4 give a switch port a netdev
+//! Properties (`-global airoha-fe.<name>=`): swp1 to swp4 give a switch port a netdev
 //! of its own; rtl8261n and gsw-hw-defaults are the switch's; npu-live and
 //! npu-firmware-name the NPU's; san-probe plants bugs for a sanitizer build to find.
 //!
@@ -32,7 +32,7 @@
 //! segmentation offload; LRO aggregation; loopback; the NPU's WLAN offload.
 //!
 //! WIRE.md describes the frames and test operations on the netdev. When QEMU shuts
-//! down the model reports "airoha-fe: at power-off: dma-faults=<n>" on its standard
+//! down the model reports `airoha-fe: at power-off: dma-faults=<n>` on its standard
 //! error.
 //!
 //! Here is the device alone: its windows, NICs, lines and properties. What it does is
@@ -137,10 +137,10 @@ pub struct AirohaFe {
     mac: MacAddr,
     #[property(rename = "netdev")]
     netdev: Netdev,
-    /// -global airoha-fe.npu-live=<command>: the real NPU firmware, live
+    /// `-global airoha-fe.npu-live=<command>`: the real NPU firmware, live
     #[property(rename = "npu-live")]
     npu_live: Text,
-    /// -global airoha-fe.npu-firmware-name=<rv32>:<data>: the NPU node's
+    /// `-global airoha-fe.npu-firmware-name=<rv32>:<data>`: the NPU node's
     /// firmware-name; without it the node names none
     #[property(rename = "npu-firmware-name")]
     npu_firmware_name: Text,
@@ -156,7 +156,7 @@ pub struct AirohaFe {
     /// (airoha-fe.c)
     #[property(rename = "san-probe", default = false)]
     san_probe: bool,
-    /// -global airoha-fe.swp<n>=<netdev id>: switch port n's own netdev, its cable
+    /// `-global airoha-fe.swp<n>=<netdev id>`: switch port n's own netdev, its cable
     #[property(rename = "swp1")]
     swp1: Netdev,
     #[property(rename = "swp2")]

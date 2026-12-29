@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# What README.md says to run, on an arm64 and an x86-64 host
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scripts:
+    name: shellcheck and ruff
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - run: git ls-files -z '*.sh' | xargs -0 shellcheck -S warning
+      - run: pipx run ruff==0.17.8 check --select E,F,B,W --line-length 120 .
+
+  models:
+    name: build, lint and boot (${{ matrix.host }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - host: x86-64
+            runner: ubuntu-24.04
+          - host: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      RUN: docker run --rm -e WERROR=1 -v ${{ github.workspace }}:/src:ro -v ${{ github.workspace }}/work:/work models
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -t models .
+      # QEMU's and Linux's sources. Both scripts check a tarball's sha256 when they fetch it
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            work/.qemu-airoha-en7581
+            work/*.tar.*
+          key: sources-${{ hashFiles('build.sh', 'test/smoke.sh') }}
+      - name: Host tests
+        run: $RUN sh -c '/src/test/tunnel-test.sh && /src/test/ifc-test.sh'
+      - name: Build QEMU
+        run: $RUN /src/build.sh /work
+      - name: Lint the Rust
+        run: $RUN /src/test/lint.py /work
+      - name: Boot Linux
+        run: $RUN /src/test/smoke.sh /work
+      - name: Logs
+        if: failure()
+        run: sudo find work -maxdepth 1 -name '*.log' -exec tail -v -n 60 {} +

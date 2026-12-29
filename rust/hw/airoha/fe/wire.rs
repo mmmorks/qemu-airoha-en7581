@@ -103,8 +103,8 @@ fn reply_data(w: &mut impl World, hdr: &WireHdr, data: &[u8], room: usize) {
 /// Octets past the header of a reply that carries none: 64 in all
 const NO_DATA: usize = 26;
 
-/// Op 0x23's reply: msg[0] the requests on the tunnel engine's queue (core 7),
-/// msg[1] the last one's length, msg[2] the frames the engine sent, msg[3] the last
+/// Op 0x23's reply: `msg[0]` the requests on the tunnel engine's queue (core 7),
+/// `msg[1]` the last one's length, `msg[2]` the frames the engine sent, `msg[3]` the last
 /// one's length with its header; after the header, `which` 0 the last request as
 /// the driver wrote it, 1 the last frame, its egress header first.
 fn npu_tunnel(w: &mut impl World, which: u8) {

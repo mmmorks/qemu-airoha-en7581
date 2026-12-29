@@ -27,7 +27,7 @@
 //! round trip, the random delay, XGS-PON's FEC and line counters, the PHY's
 //! calibration readings, the optics' polarity settings.
 //!
-//! Properties (-global airoha-pon.<name>=): fibre-m, the fibre's length (10 km);
+//! Properties (`-global airoha-pon.<name>=`): fibre-m, the fibre's length (10 km);
 //! response-ns, the ONU's response time (35 us); laser-phy, which makes the
 //! EN7572 (i2c/lib.rs) the MAC's second PHY. That is off by default: its driver needs
 //! calibration tables this machine's DT does not have.

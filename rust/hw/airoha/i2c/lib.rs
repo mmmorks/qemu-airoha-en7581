@@ -23,8 +23,8 @@
 //! The optic's readings are QOM properties at /machine/airoha-en7572, in
 //! SFF-8472's raw units: "temperature" (1/256 C), "supply-voltage" (100 uV),
 //! "bias" (2 uA), "tx-power" and "rx-power" (0.1 uW). Receive power reads 0
-//! while the optic the PHY hears sees no light (pon/lib.rs). -global
-//! airoha-en7572.tx-unmeasured-ms=<n> sets how long the transmit power stays
+//! while the optic the PHY hears sees no light (pon/lib.rs).
+//! `-global airoha-en7572.tx-unmeasured-ms=<n>` sets how long the transmit power stays
 //! unmeasured after a start. WIRE.md, the PON side's op 0x18, reads and sets the
 //! same.
 //!

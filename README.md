@@ -91,10 +91,17 @@ control. The final `FAIL` line for the deliberately altered rule is expected.
 ./test/lint.py
 ```
 
-[lint.py](test/lint.py) runs rustfmt and clippy on the Rust that build.sh compiled, and
-fails on any finding. It takes the same work directory as build.sh. clippy runs with its
-default lints and the stricter set that QEMU has for its own Rust. It needs Python 3.11
-and the clippy and rustfmt of the `rustc` that built QEMU; the Docker image has them.
+[lint.py](test/lint.py) runs rustfmt, clippy and rustdoc on the Rust that build.sh
+compiled, and fails on any finding. It takes the same work directory as build.sh. clippy
+runs with its default lints and the stricter set that QEMU has for its own Rust, and
+rustdoc with QEMU's lints for comments. It needs Python 3.11 and the clippy, rustdoc and
+rustfmt of the `rustc` that built QEMU; the Docker image has them.
+
+### Continuous integration
+
+[The workflow](.github/workflows/ci.yml) builds the Docker image on an arm64 and an x86-64
+host, and in it runs build.sh with `WERROR=1`, lint.py, the host tests and the smoke test.
+It also runs shellcheck and ruff on the scripts.
 
 ## Boot your own guest
 

@@ -152,7 +152,7 @@ const SOE_ETYPE: u32 = 0x72a1;
 /// Hop 0 in the top bits of either version's hop word: a tunnel's headers off
 const HOP0_STRIP: u32 = 7;
 /// The word after a DS-Lite entry's IB2 holds the outer traffic class and flow
-/// label, as bytes: `flow_label`[3], then the priority (the class's top nibble)
+/// label, as bytes: `flow_label[3]`, then the priority (the class's top nibble)
 const W4_DSLITE_FLOW: usize = 5;
 /// The update memory's selects: source MACs, the IPv6 and the IPv4 shrink
 /// table. A 6RD or DS-Lite entry sent in the tunnel has its slot in the low
