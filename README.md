@@ -85,22 +85,51 @@ because the stock firmware handled the recorded traffic without using the tunnel
 table. The ingress classifier test checks rule matching and includes a negative
 control. The final `FAIL` line for the deliberately altered rule is expected.
 
+### Fuzz the parsers without QEMU
+
+```sh
+./test/fuzz.sh replay
+./test/fuzz.sh run 60
+```
+
+[fuzz.sh](test/fuzz.sh) feeds the Rust models what a guest, the wire or an OLT could send
+them. There are three targets in [test/fuzz](test/fuzz):
+
+- `frame`: the functions that take a frame, a descriptor or a message apart
+- `fe`: the frame engine with its packet engine, tunnel table, classifier, switch and PON
+  model. An input is a sequence of register writes, frames, rings and time.
+- `pon`: the PON model alone, with its registers and the OLT's messages
+
+A panic, an arithmetic overflow, an input that takes 20 seconds and a state held over a call
+that can come back into the model are findings; for `run` so is an input that takes 2 GB, and
+with `--asan` a bad access or a leak. How long an input takes depends on the host and the
+build, so a time-out may not come back in a replay. `replay` runs each target's seeds and
+every input that was a finding once ([findings.txt](test/fuzz/findings.txt)), and needs only
+`rustc` and Bash 4.4 (macOS has 3.2). `run` looks for new ones with libFuzzer for the given
+number of seconds, and needs clang with its libFuzzer, which Apple's doesn't have (`CLANG=`
+names another, such as Homebrew's); it needs no nightly `rustc` and no crates. On Linux
+`--asan` adds AddressSanitizer to either, for the models' unsafe code.
+
+It doesn't cover the device code that calls QEMU (`qemu_io.rs`, each device's `lib.rs` but the
+switch's), the GPIO, I2C and PCS models, a device's reset, or the live NPU.
+
 ### Lint the Rust
 
 ```sh
 ./test/lint.py
 ```
 
-[lint.py](test/lint.py) runs rustfmt, clippy and rustdoc on the Rust that build.sh
-compiled, and fails on any finding. It takes the same work directory as build.sh. clippy
-runs with its default lints and the stricter set that QEMU has for its own Rust, and
-rustdoc with QEMU's lints for comments. It needs Python 3.11 and the clippy, rustdoc and
-rustfmt of the `rustc` that built QEMU; the Docker image has them.
+[lint.py](test/lint.py) runs rustfmt, clippy and rustdoc on the Rust that build.sh compiled,
+and rustfmt on the fuzz targets, and fails on any finding. It takes the same work directory
+as build.sh. clippy runs with its default lints and the stricter set that QEMU has for its
+own Rust, and rustdoc with QEMU's lints for comments. It needs Python 3.11 and the clippy,
+rustdoc and rustfmt of the `rustc` that built QEMU; the Docker image has them.
 
 ### Continuous integration
 
 [The workflow](.github/workflows/ci.yml) builds the Docker image on an arm64 and an x86-64
-host, and in it runs build.sh with `WERROR=1`, lint.py, the host tests and the smoke test.
+host, and in it runs the host tests, build.sh with `WERROR=1`, lint.py, the smoke test and the
+fuzz targets for a minute. A fuzz run is random, so it can fail on a fault that was there before.
 It also runs shellcheck and ruff on the scripts.
 
 ## Boot your own guest

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""rustfmt, clippy and rustdoc on the Rust models of a QEMU tree that has been built.
+"""rustfmt, clippy and rustdoc on the Rust models of a QEMU tree that has been built. rustfmt on test/fuzz/ too.
 
   test/lint.py [work directory]     (default ./work, where build.sh put QEMU; or a QEMU tree itself)
 
@@ -123,13 +123,14 @@ def main():
     roots = [p for p in sources if os.path.basename(p) == "lib.rs" or os.path.dirname(p) == str(models)]
     if len(found) != len(roots) or not roots:
         die(f"{len(roots)} crates in {models}, and ninja builds {sorted(found)}")
+    fuzz = sorted((here / "fuzz").glob("*.rs"))
     # the checkout's files, for QEMU's rustfmt.toml wants a nightly rustfmt, and with no settings of a folder above it
     rc = subprocess.run(["rustfmt", "--check", "--edition", "2021", "--config-path", os.devnull,
-                         *(str(ours / p) for p in sorted(copies))]).returncode
+                         *(str(ours / p) for p in sorted(copies)), *(str(p) for p in fuzz)]).returncode
     if rc not in (0, 1):
         die(f"rustfmt ended with {rc}")
     bad = rc == 1
-    print("rustfmt:", "see above" if bad else f"clean ({len(copies)} files)")
+    print("rustfmt:", "see above" if bad else f"clean ({len(copies) + len(fuzz)} files)")
 
     lints = ["-Dwarnings", *qemu_lints(qemu / "Cargo.toml"), "--cap-lints=forbid"]
     if int(release(clippy)) < 92:  # 1.85 takes the names in `(a[0], b) = ...` for new ones; 1.92 does not

@@ -54,13 +54,16 @@ jobs:
             work/*.tar.*
           key: sources-${{ hashFiles('build.sh', 'test/smoke.sh') }}
       - name: Host tests
-        run: $RUN sh -c '/src/test/tunnel-test.sh && /src/test/ifc-test.sh'
+        run: $RUN sh -c '/src/test/tunnel-test.sh && /src/test/ifc-test.sh && /src/test/fuzz.sh replay --asan'
       - name: Build QEMU
         run: $RUN /src/build.sh /work
       - name: Lint the Rust
         run: $RUN /src/test/lint.py /work
       - name: Boot Linux
         run: $RUN /src/test/smoke.sh /work
+      # the last, as it is random: a finding may be no fault of the change
+      - name: Fuzz for a minute
+        run: $RUN /src/test/fuzz.sh run --asan 60 /work
       - name: Logs
         if: failure()
         run: sudo find work -maxdepth 1 -name '*.log' -exec tail -v -n 60 {} +

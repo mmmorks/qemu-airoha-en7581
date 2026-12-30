@@ -1,0 +1,3 @@
+# Inputs that once were a finding, for test/fuzz.sh: "<target> <name> <the input in hex>", one a line.
+# A change that fixes one adds its line. What AddressSanitizer found needs `fuzz.sh replay --asan`, which
+# the CI runs. None so far.

@@ -1,0 +1,10 @@
+# libFuzzer's dictionary for test/fuzz.sh: the EtherTypes and the magic words that the models look for
+"\x08\x00"
+"\x86\xdd"
+"\x81\x00"
+"\x88\xa8"
+"\x88\x64"
+"\x65\x58"
+"\x88\xb5"
+"AFE1"
+"APN1"
