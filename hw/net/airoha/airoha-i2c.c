@@ -39,7 +39,10 @@ uint32_t airoha_i2c_create(Object *machine, MemoryRegion *sysmem,
 
     bus = g_strdup_printf("/i2c@%" PRIx64, base);
     qemu_fdt_add_subnode(fdt, bus);
-    qemu_fdt_setprop_string(fdt, bus, "compatible", "mediatek,mt7621-i2c");
+    /* a kernel whose i2c-mt7621 has no entry for the first takes the second */
+    qemu_fdt_setprop(fdt, bus, "compatible",
+                     "airoha,an7581-i2c\0mediatek,mt7621-i2c",
+                     sizeof("airoha,an7581-i2c\0mediatek,mt7621-i2c"));
     qemu_fdt_setprop_sized_cells(fdt, bus, "reg", 2, base, 2, AI2C_SIZE);
     qemu_fdt_setprop_cell(fdt, bus, "clocks", clk);
     qemu_fdt_setprop_cell(fdt, bus, "clock-frequency", 100000);
